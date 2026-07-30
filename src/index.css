@@ -1,0 +1,92 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    background-color: #0A0C10;
+    color: #F0F6FC;
+    font-family: 'Plus Jakarta Sans', sans-serif;
+    overflow-x: hidden;
+  }
+  ::selection {
+    background-color: white;
+    color: black;
+  }
+  button:focus-visible,
+  a:focus-visible {
+    outline: 2px solid rgba(255, 255, 255, 0.85);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+    .mono-scanlines {
+      display: none;
+    }
+  }
+}
+
+@layer components {
+  .mono-glass {
+    background: rgba(22, 27, 34, 0.65);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5);
+  }
+  .mono-glass-hover {
+    transition: all 0.3s;
+  }
+  .mono-glass-hover:hover {
+    border-color: rgba(255, 255, 255, 0.4);
+    box-shadow: 0 0 25px rgba(255, 255, 255, 0.08);
+  }
+  .code-font {
+    font-family: 'JetBrains Mono', monospace;
+  }
+  .mono-scanlines {
+    background: linear-gradient(
+      to bottom,
+      rgba(255,255,255,0),
+      rgba(255,255,255,0) 50%,
+      rgba(0, 0, 0, 0.25) 50%,
+      rgba(0, 0, 0, 0.25)
+    );
+    background-size: 100% 4px;
+  }
+  .logo-mask {
+    filter: brightness(0) invert(1);
+  }
+  .quiz-option {
+    padding: 1.25rem;
+    border-radius: 1rem;
+    border-width: 1px;
+    border-style: solid;
+    text-align: left;
+    transition: all 0.2s;
+    cursor: pointer;
+    background: rgba(255,255,255,0.03);
+    border-color: rgba(255,255,255,0.10);
+  }
+  .quiz-option:hover {
+    background: rgba(255,255,255,0.08);
+    border-color: rgba(255,255,255,0.5);
+    transform: translateY(-2px);
+    box-shadow: 0 8px 24px rgba(255,255,255,0.06);
+  }
+  .quiz-option.selected {
+    background: rgba(255,255,255,0.12);
+    border-color: rgba(255,255,255,0.9);
+    box-shadow: 0 0 20px rgba(255,255,255,0.10);
+  }
+  .quiz-option.selected .option-number {
+    color: white;
+  }
+}
