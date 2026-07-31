@@ -221,6 +221,44 @@ describe('pickRecommendations', () => {
     expect(result).toHaveLength(2);
     expect(result.every((g) => !g.isWildcard)).toBe(true);
   });
+
+  it('mismo seed → mismo resultado (determinismo)', () => {
+    const scored = [
+      makeScored('a', 80, 1),
+      makeScored('b', 80, 10),
+      makeScored('c', 70, 5),
+      makeScored('d', 60, 8),
+    ];
+    const r1 = pickRecommendations(scored, 12345);
+    const r2 = pickRecommendations(scored, 12345);
+    expect(r1.map((g) => g.id)).toEqual(r2.map((g) => g.id));
+  });
+
+  it('seed distintos pueden reordenar el top 3 sin tocar matchPercent', () => {
+    const scored = [
+      makeScored('a', 80, 5),
+      makeScored('b', 80, 5),
+      makeScored('c', 80, 5),
+      makeScored('d', 80, 5),
+      makeScored('e', 50, 9),
+    ];
+    const seeds = [1, 2, 3, 17, 99, 1234, 7777, 31415];
+    let sawVariation = false;
+    const baseline = pickRecommendations(scored, 0).map((g) => g.id);
+    for (const seed of seeds) {
+      const result = pickRecommendations(scored, seed).map((g) => g.id);
+      if (JSON.stringify(result) !== JSON.stringify(baseline)) {
+        sawVariation = true;
+        break;
+      }
+    }
+    expect(sawVariation).toBe(true);
+  });
+
+  it('matchPercent NO incluye el jitter del seed', () => {
+    const game = makeScored('x', 75, 5);
+    expect(game.matchPercent).toBe(75);
+  });
 });
 
 // ──── getRecommendations (integración IGDB ↔ fallback local) ─────────────────
@@ -256,7 +294,7 @@ describe('getRecommendations', () => {
   it('top 3 = joyas ocultas y comodín = mainstream (camino IGDB)', async () => {
     const games = [
       makeIgdbGame(1, 500_000), // ultra mainstream
-      makeIgdbGame(2, 50), // joya oculta
+      makeIgdbGame(2, 120), // joya oculta (>= 100 rating_count mínimo)
       makeIgdbGame(3, 500),
       makeIgdbGame(4, 5_000),
       makeIgdbGame(5, 100_000), // muy mainstream

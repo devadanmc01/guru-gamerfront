@@ -127,10 +127,12 @@ function GameCard({ game, index }: GameCardProps) {
 
 interface ResultsScreenProps {
   games: ScoredGame[];
+  sessionSeed: number;
+  onReroll: () => void;
   onRestart: () => void;
 }
 
-export default function ResultsScreen({ games, onRestart }: ResultsScreenProps) {
+export default function ResultsScreen({ games, sessionSeed, onReroll, onRestart }: ResultsScreenProps) {
   const headerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -163,7 +165,7 @@ export default function ResultsScreen({ games, onRestart }: ResultsScreenProps) 
       {games.length > 0 ? (
         <div className="grid md:grid-cols-2 gap-4">
           {games.map((game, i) => (
-            <GameCard key={game.id + i} game={game} index={i} />
+            <GameCard key={game.id + '-' + sessionSeed + '-' + i} game={game} index={i} />
           ))}
         </div>
       ) : (
@@ -172,12 +174,23 @@ export default function ResultsScreen({ games, onRestart }: ResultsScreenProps) 
         </div>
       )}
 
-      {/* Restart */}
-      <div className="text-center pt-4">
+      {/* Actions */}
+      <div className="flex flex-wrap items-center justify-center gap-3 pt-4">
+        <button
+          id="reroll-btn"
+          onClick={onReroll}
+          className="inline-flex items-center gap-3 px-6 py-3 rounded-xl border border-white/40 bg-white/10 text-white code-font text-xs tracking-widest uppercase transition-all duration-300 hover:bg-white/20 hover:border-white/70 hover:scale-105"
+        >
+          <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M21 12a9 9 0 1 1-3-6.7" />
+            <path d="M21 4v5h-5" />
+          </svg>
+          {COPY.results.rerollButton}
+        </button>
         <button
           id="restart-btn"
           onClick={onRestart}
-          className="inline-flex items-center gap-3 px-8 py-3.5 rounded-xl border border-white/25 bg-white/5 text-white code-font text-xs tracking-widest uppercase transition-all duration-300 hover:bg-white/10 hover:border-white/50 hover:scale-105"
+          className="inline-flex items-center gap-3 px-8 py-3 rounded-xl border border-white/25 bg-white/5 text-white code-font text-xs tracking-widest uppercase transition-all duration-300 hover:bg-white/10 hover:border-white/50 hover:scale-105"
         >
           <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />

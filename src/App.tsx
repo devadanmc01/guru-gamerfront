@@ -14,6 +14,7 @@ import QuizStep from './components/QuizStep';
 import OracleScreen from './components/OracleScreen';
 import ResultsScreen from './components/ResultsScreen';
 import { getRecommendations, type GameSource, type QuizAnswers, type RecommendationResult, type ScoredGame } from './engine/recommender';
+import { applyTranslations, translateBatch } from './engine/translate';
 
 import { COPY } from './data/copy';
 
@@ -202,9 +203,11 @@ export default function App() {
   const [results, setResults] = useState<ScoredGame[]>([]);
   const [source, setSource] = useState<GameSource | null>(null);
   const [cameraZ, setCameraZ] = useState(7);
+  const [sessionSeed, setSessionSeed] = useState(0);
   const prefetchRef = useRef<Promise<RecommendationResult> | null>(null);
 
   const handleStart = useCallback(() => {
+    setSessionSeed(Math.floor(Math.random() * 1e9));
     setScreen('quiz');
     setCurrentStep(0);
     setCameraZ(5.5);
@@ -223,12 +226,14 @@ export default function App() {
     if (currentStep < STEPS.length - 1) {
       setCurrentStep((s) => s + 1);
     } else {
+      const seed = sessionSeed || Math.floor(Math.random() * 1e9);
+      setSessionSeed(seed);
       // All steps done — prefetch IGDB while the oracle animation plays
-      prefetchRef.current = getRecommendations(newAnswers as QuizAnswers);
+      prefetchRef.current = getRecommendations(newAnswers as QuizAnswers, seed);
       setScreen('oracle');
       setCameraZ(4);
     }
-  }, [currentStep, answers, selectedOption]);
+  }, [currentStep, answers, selectedOption, sessionSeed]);
 
   const handleBack = useCallback(() => {
     if (currentStep === 0) {
@@ -244,15 +249,36 @@ export default function App() {
     }
   }, [currentStep, answers]);
 
-  const handleOracleComplete = useCallback(async () => {
-    const pending = prefetchRef.current ?? getRecommendations(answers as QuizAnswers);
-    prefetchRef.current = null;
-    const result = await pending;
-    setResults(result.games);
+  const finishWithTranslations = useCallback(async (result: RecommendationResult) => {
+    let games = result.games;
+    if (result.source === 'igdb') {
+      const texts: string[] = [];
+      for (const g of games) {
+        texts.push(g.description);
+        texts.push(...g.tags);
+      }
+      const translations = await translateBatch(texts);
+      games = applyTranslations(games, translations);
+    }
+    setResults(games);
     setSource(result.source);
     setScreen('results');
     setCameraZ(3.5);
-  }, [answers]);
+  }, []);
+
+  const handleOracleComplete = useCallback(async () => {
+    const pending = prefetchRef.current ?? getRecommendations(answers as QuizAnswers, sessionSeed);
+    prefetchRef.current = null;
+    const result = await pending;
+    await finishWithTranslations(result);
+  }, [answers, sessionSeed, finishWithTranslations]);
+
+  const handleReroll = useCallback(async () => {
+    const newSeed = Math.floor(Math.random() * 1e9);
+    setSessionSeed(newSeed);
+    const result = await getRecommendations(answers as QuizAnswers, newSeed);
+    await finishWithTranslations(result);
+  }, [answers, finishWithTranslations]);
 
   const handleRestart = useCallback(() => {
     prefetchRef.current = null;
@@ -294,7 +320,12 @@ export default function App() {
         {screen === 'oracle' && <OracleScreen onComplete={handleOracleComplete} />}
 
         {screen === 'results' && (
-          <ResultsScreen games={results} onRestart={handleRestart} />
+          <ResultsScreen
+            games={results}
+            sessionSeed={sessionSeed}
+            onReroll={handleReroll}
+            onRestart={handleRestart}
+          />
         )}
       </main>
     </>

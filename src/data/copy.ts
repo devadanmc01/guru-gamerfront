@@ -211,6 +211,7 @@ export const COPY = {
     igdbLinkText: 'Ver en IGDB',
     emptyMessage: 'No se encontraron recomendaciones para tu perfil. Prueba con otra consulta.',
     restartButton: 'Nueva Consulta',
+    rerollButton: 'Otra Ronda',
   },
 
   // --------------------------------------------------------------------------

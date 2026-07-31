@@ -156,9 +156,27 @@ export function normalizeIgdbPopularity(ratingCount: number | undefined): number
 /**
  * Puntuación usada para ORDENAR: a igualdad de afinidad, las joyas ocultas
  * (baja popularidad) van por delante. Bonus de 0 a 10 pts.
- * El matchPercent mostrado al usuario sigue siendo el matchScore puro.
+ * Si se pasa `seed`, se aplica un jitter determinista (±JITTER_AMP pts) que
+ * reordena empates cercanos y hace variar el top 3 entre sesiones. El
+ * matchPercent mostrado al usuario sigue siendo el matchScore puro.
  */
-const rankScore = (game: ScoredGame): number => game.matchScore + (10 - game.popularity);
+const JITTER_AMP = 8;
+
+function hashId(id: string): number {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) {
+    h = (h * 31 + id.charCodeAt(i)) | 0;
+  }
+  return Math.abs(h);
+}
+
+function jitterFor(seed: number, id: string): number {
+  if (seed === 0) return 0;
+  return Math.sin(seed * 9301 + hashId(id) * 49297) * JITTER_AMP;
+}
+
+const rankScore = (game: ScoredGame, seed: number): number =>
+  game.matchScore + (10 - game.popularity) + jitterFor(seed, game.id);
 
 // ──── Selección final: top 3 (joyas ocultas) + comodín (mainstream) ─────────
 
@@ -172,8 +190,8 @@ const WILDCARD_MIN_MATCH = 40;
  *    (si ninguno la alcanza, el más mainstream disponible).
  * Con 3 o menos candidatos no hay comodín.
  */
-export function pickRecommendations(scored: ScoredGame[]): ScoredGame[] {
-  const ranked = [...scored].sort((a, b) => rankScore(b) - rankScore(a));
+export function pickRecommendations(scored: ScoredGame[], seed = 0): ScoredGame[] {
+  const ranked = [...scored].sort((a, b) => rankScore(b, seed) - rankScore(a, seed));
 
   if (ranked.length <= 3) {
     return ranked;
@@ -240,7 +258,7 @@ function mapIgdbGameToScored(igdbGame: IgdbGame, targets: ScoreTargets): ScoredG
 
 // ──── Fallback: motor local (GAMES_DB) ───────────────────────────────────────
 
-function getLocalRecommendations(targets: ScoreTargets): ScoredGame[] {
+function getLocalRecommendations(targets: ScoreTargets, seed = 0): ScoredGame[] {
   const scored: ScoredGame[] = GAMES_DB.map((game) => {
     const score = computeMatchScore(game, targets);
     return {
@@ -252,7 +270,7 @@ function getLocalRecommendations(targets: ScoreTargets): ScoredGame[] {
     };
   });
 
-  return pickRecommendations(scored);
+  return pickRecommendations(scored, seed);
 }
 
 // ──── API pública ────────────────────────────────────────────────────────────
@@ -262,7 +280,10 @@ function getLocalRecommendations(targets: ScoreTargets): ScoredGame[] {
  * Si el backend falla, supera el timeout o no devuelve resultados,
  * cae al motor local (GAMES_DB).
  */
-export async function getRecommendations(answers: QuizAnswers): Promise<RecommendationResult> {
+export async function getRecommendations(
+  answers: QuizAnswers,
+  seed = 0,
+): Promise<RecommendationResult> {
   const targets = buildTargets(answers);
 
   try {
@@ -271,7 +292,7 @@ export async function getRecommendations(answers: QuizAnswers): Promise<Recommen
 
     if (igdbGames.length > 0) {
       const scored = igdbGames.map((game) => mapIgdbGameToScored(game, targets));
-      return { games: pickRecommendations(scored), source: 'igdb' };
+      return { games: pickRecommendations(scored, seed), source: 'igdb' };
     }
 
     console.warn('[GuruGamer] IGDB devolvió 0 resultados. Usando motor local.');
@@ -279,5 +300,5 @@ export async function getRecommendations(answers: QuizAnswers): Promise<Recommen
     console.warn('[GuruGamer] Backend IGDB no disponible. Usando motor local.', error);
   }
 
-  return { games: getLocalRecommendations(targets), source: 'local' };
+  return { games: getLocalRecommendations(targets, seed), source: 'local' };
 }

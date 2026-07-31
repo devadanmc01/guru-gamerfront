@@ -163,6 +163,7 @@ const IGDB_FIELDS = [
 ].join(', ');
 
 const MIN_RATING = 60;
+const MIN_RATING_COUNT = 100;
 const RESULT_LIMIT = 24;
 
 /**
@@ -185,8 +186,11 @@ export function buildApicalypseQuery(answers: QuizAnswers): string {
       : genreClause;
   conditions.push(rhythmClause);
 
-  // Filtro de calidad: solo juegos valorados y con carátula
+  // Filtro de calidad: solo juegos valorados, con al menos MIN_RATING_COUNT
+  // valoraciones y con carátula. El fallback local (GAMES_DB) no aplica este
+  // filtro porque la BD curada ya garantiza juegos válidos.
   conditions.push(`rating > ${MIN_RATING}`);
+  conditions.push(`rating_count >= ${MIN_RATING_COUNT}`);
   conditions.push('cover != null');
 
   return [

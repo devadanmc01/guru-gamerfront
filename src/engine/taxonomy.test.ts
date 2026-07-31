@@ -37,6 +37,7 @@ describe('buildApicalypseQuery', () => {
   it('aplica filtros de calidad y ordenación', () => {
     const query = buildApicalypseQuery(baseAnswers);
     expect(query).toContain('rating > 60');
+    expect(query).toContain('rating_count >= 100');
     expect(query).toContain('cover != null');
     expect(query).toContain('sort total_rating desc');
     expect(query).toContain('limit 24');
