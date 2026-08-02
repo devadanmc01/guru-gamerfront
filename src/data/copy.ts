@@ -209,9 +209,22 @@ export const COPY = {
     wildcardBadge: '⚡ ELECCIÓN POPULAR',
     steamLinkText: 'Ver en Steam',
     igdbLinkText: 'Ver en IGDB',
+    openCtaHint: 'Ver detalles',
+    openCtaAria: 'Ver detalles de {title}',
     emptyMessage: 'No se encontraron recomendaciones para tu perfil. Prueba con otra consulta.',
     restartButton: 'Nueva Consulta',
     rerollButton: 'Otra Ronda',
+    detail: {
+      closeAria: 'Cerrar detalle del juego',
+      backdropAria: 'Cerrar',
+      matchLabel: 'Afinidad',
+      platformsLabel: 'Disponible en',
+      tagsLabel: 'Géneros y temáticas',
+      developerLabel: 'Desarrollador',
+      yearLabel: 'Año',
+      ctaSteam: 'Abrir en Steam',
+      ctaIgdb: 'Abrir en IGDB',
+    },
   },
 
   // --------------------------------------------------------------------------
