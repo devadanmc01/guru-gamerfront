@@ -41,15 +41,13 @@ export default function HeroView({ onStart }: HeroViewProps) {
     >
       <div ref={containerRef} className="space-y-8">
         {/* Logo */}
-        <div className="relative w-36 h-36 mx-auto flex items-center justify-center">
+        <div className="relative w-80 h-80 mx-auto flex items-center justify-center">
           <div className="absolute inset-0 rounded-full bg-white/10 blur-3xl animate-pulse-slow" />
-          <div className="relative w-full h-full mono-glass rounded-3xl p-5 border border-white/20 flex items-center justify-center">
-            <img
-              src="/logo/ggsiueta.png"
-              alt="GuruGamer Logo"
-              className="w-full h-full object-contain logo-mask opacity-90 drop-shadow-[0_0_20px_rgba(255,255,255,0.3)]"
-            />
-          </div>
+          <img
+            src="/logo/ggsiueta.png"
+            alt="GuruGamer Logo"
+            className="relative w-full h-full object-contain logo-mask opacity-90 drop-shadow-[0_0_20px_rgba(255,255,255,0.4)]"
+          />
         </div>
 
         {/* Text */}

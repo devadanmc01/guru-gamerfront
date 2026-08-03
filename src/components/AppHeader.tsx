@@ -12,13 +12,11 @@ export default function AppHeader({ backendStatus = null }: AppHeaderProps) {
   return (
     <header className="fixed top-0 left-0 right-0 z-50 px-6 md:px-8 py-4 flex justify-between items-center mono-glass border-b border-white/10">
       <div className="flex items-center gap-3">
-        <div className="w-9 h-9 rounded-xl bg-white/5 border border-white/20 flex items-center justify-center p-1.5">
-          <img
-            src="/logo/ggsiueta.png"
-            alt="GuruGamer Logo"
-            className="w-full h-full object-contain"
-          />
-        </div>
+        <img
+          src="/logo/ggsiueta.png"
+          alt="GuruGamer Logo"
+          className="w-12 h-12 object-contain logo-mask"
+        />
         <span className="font-extrabold text-xl tracking-wider text-white">
           {COPY.header.brandNameMain}<span className="text-mono-subtext">{COPY.header.brandNameSub}</span>
         </span>
