@@ -3,8 +3,8 @@ import gsap from 'gsap';
 import type { ScoredGame } from '../engine/recommender';
 import { COPY } from '../data/copy';
 import { prefersReducedMotion } from '../lib/motion';
-import { extractIgdbImageUrl } from '../lib/cover';
 import GameDetailModal from './GameDetailModal';
+import GameCover from './GameCover';
 
 interface GameCardProps {
   game: ScoredGame;
@@ -38,7 +38,6 @@ function useCountUp(target: number, duration = 1200, delay = 0) {
 function GameCard({ game, index, onOpen }: GameCardProps) {
   const count = useCountUp(game.matchPercent, 1000, index * 150 + 300);
   const cardRef = useRef<HTMLButtonElement>(null);
-  const imageUrl = extractIgdbImageUrl(game.coverGradient);
 
   useEffect(() => {
     if (!cardRef.current || prefersReducedMotion()) return;
@@ -63,27 +62,11 @@ function GameCard({ game, index, onOpen }: GameCardProps) {
           : 'border-white/15 hover:border-white/30'
       }`}
     >
-      {/* Cover */}
-      <div
-        className="h-40 w-full relative"
-        style={{ background: game.coverGradient }}
+      <GameCover
+        coverGradient={game.coverGradient}
+        title={game.title}
+        className="h-52 w-full"
       >
-        {imageUrl && (
-          <img
-            src={imageUrl}
-            alt=""
-            aria-hidden="true"
-            loading="lazy"
-            decoding="async"
-            onError={(e) => {
-              (e.currentTarget as HTMLImageElement).style.display = 'none';
-            }}
-            className="absolute inset-0 w-full h-full object-cover"
-          />
-        )}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/20 pointer-events-none" />
-
-        {/* Top badge */}
         <div className="absolute top-3 left-3 flex items-center gap-2">
           {isTop && (
             <span className="px-2 py-1 rounded-lg bg-white text-black code-font text-xs font-bold tracking-widest">
@@ -97,12 +80,11 @@ function GameCard({ game, index, onOpen }: GameCardProps) {
           )}
         </div>
 
-        {/* Match score */}
         <div className="absolute top-3 right-3 flex items-center gap-1">
           <span className="code-font text-2xl font-bold text-white drop-shadow">{count}</span>
           <span className="code-font text-sm text-white/70">%</span>
         </div>
-      </div>
+      </GameCover>
 
       {/* Content */}
       <div className="p-5 bg-black/40 backdrop-blur-sm">

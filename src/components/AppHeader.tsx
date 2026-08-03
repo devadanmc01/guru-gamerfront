@@ -14,9 +14,9 @@ export default function AppHeader({ backendStatus = null }: AppHeaderProps) {
       <div className="flex items-center gap-3">
         <div className="w-9 h-9 rounded-xl bg-white/5 border border-white/20 flex items-center justify-center p-1.5">
           <img
-            src="/logo/ggsiueta.jpg"
+            src="/logo/ggsiueta.png"
             alt="GuruGamer Logo"
-            className="w-full h-full object-contain logo-mask"
+            className="w-full h-full object-contain"
           />
         </div>
         <span className="font-extrabold text-xl tracking-wider text-white">
@@ -27,9 +27,8 @@ export default function AppHeader({ backendStatus = null }: AppHeaderProps) {
       <div className="hidden md:flex items-center gap-5 code-font text-xs text-mono-subtext">
         <span className="flex items-center gap-2">
           <span
-            className={`w-2 h-2 rounded-full animate-pulse ${
-              isLocalMode ? 'bg-white/40' : 'bg-white'
-            }`}
+            className={`w-2 h-2 rounded-full animate-pulse ${isLocalMode ? 'bg-white/40' : 'bg-white'
+              }`}
           />
           {isLocalMode ? COPY.header.systemStatusLocal : COPY.header.systemStatus}
         </span>

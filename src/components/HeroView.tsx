@@ -45,7 +45,7 @@ export default function HeroView({ onStart }: HeroViewProps) {
           <div className="absolute inset-0 rounded-full bg-white/10 blur-3xl animate-pulse-slow" />
           <div className="relative w-full h-full mono-glass rounded-3xl p-5 border border-white/20 flex items-center justify-center">
             <img
-              src="/logo/ggsiueta.jpg"
+              src="/logo/ggsiueta.png"
               alt="GuruGamer Logo"
               className="w-full h-full object-contain logo-mask opacity-90 drop-shadow-[0_0_20px_rgba(255,255,255,0.3)]"
             />

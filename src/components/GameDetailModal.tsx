@@ -3,7 +3,7 @@ import gsap from 'gsap';
 import type { ScoredGame } from '../engine/recommender';
 import { COPY } from '../data/copy';
 import { prefersReducedMotion } from '../lib/motion';
-import { extractIgdbImageUrl } from '../lib/cover';
+import GameCover from './GameCover';
 
 interface GameDetailModalProps {
   game: ScoredGame;
@@ -38,7 +38,6 @@ function useCountUp(target: number, duration = 1000): number {
 export default function GameDetailModal({ game, onClose, returnFocusRef }: GameDetailModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
-  const imageUrl = extractIgdbImageUrl(game.coverGradient);
   const match = useCountUp(game.matchPercent);
   const titleId = 'game-detail-title';
 
@@ -91,27 +90,14 @@ export default function GameDetailModal({ game, onClose, returnFocusRef }: GameD
         onClick={(e) => e.stopPropagation()}
         className="mono-glass relative w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-white/20 shadow-[0_20px_80px_rgba(0,0,0,0.6)]"
       >
-        {/* Cover */}
-        <div
-          className="relative h-56 sm:h-64 w-full rounded-t-2xl overflow-hidden"
-          style={{ background: game.coverGradient }}
+        <GameCover
+          coverGradient={game.coverGradient}
+          title={game.title}
+          className="h-56 sm:h-64 w-full"
+          roundedTop
         >
-          {imageUrl && (
-            <img
-              src={imageUrl}
-              alt=""
-              aria-hidden="true"
-              loading="lazy"
-              decoding="async"
-              onError={(e) => {
-                (e.currentTarget as HTMLImageElement).style.display = 'none';
-              }}
-              className="absolute inset-0 w-full h-full object-cover"
-            />
-          )}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent pointer-events-none" />
 
-          {/* Badges */}
           <div className="absolute top-4 left-4 flex items-center gap-2">
             {game.isWildcard ? (
               <span className="px-2 py-1 rounded-lg bg-white/10 border border-white/30 text-white code-font text-xs tracking-widest">
@@ -120,13 +106,11 @@ export default function GameDetailModal({ game, onClose, returnFocusRef }: GameD
             ) : null}
           </div>
 
-          {/* Match */}
           <div className="absolute top-4 right-14 flex items-baseline gap-1">
             <span className="code-font text-4xl font-extrabold text-white drop-shadow-lg">{match}</span>
             <span className="code-font text-base text-white/70">%</span>
           </div>
 
-          {/* Close */}
           <button
             ref={closeBtnRef}
             type="button"
@@ -138,7 +122,7 @@ export default function GameDetailModal({ game, onClose, returnFocusRef }: GameD
               <path d="M18 6 6 18M6 6l12 12" />
             </svg>
           </button>
-        </div>
+        </GameCover>
 
         {/* Body */}
         <div className="p-6 sm:p-8 space-y-5 bg-black/60">
