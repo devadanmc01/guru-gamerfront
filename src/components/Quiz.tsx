@@ -1,0 +1,261 @@
+import { createContext, use, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import gsap from 'gsap';
+import { COPY } from '../data/copy';
+import { EASE } from '../lib/motion';
+import ProgressBar from './ProgressBar';
+import { QUIZ_STEPS, type QuizStepConfig, type QuizOptionConfig } from './Quiz.steps';
+
+export { QUIZ_STEPS };
+export type { QuizStepConfig, QuizOptionConfig };
+
+// ──── Context (state, actions, meta) ─────────────────────────────────────────
+
+export interface QuizContextValue {
+  /** Step actual (0-based). */
+  currentStep: number;
+  /** Total de steps. */
+  totalSteps: number;
+  /** Config del step actual. */
+  config: QuizStepConfig;
+  /** ID de la opción seleccionada en el step actual (null si ninguna). */
+  selectedId: string | null;
+  /** Índice (0-based) de la opción seleccionada; -1 si ninguna. */
+  selectedIndex: number;
+  /** Actions expuestas por el Provider. */
+  actions: {
+    select: (optionId: string) => void;
+    next: () => void;
+    back: () => void;
+  };
+  /** Meta: referencias y datos derivados. */
+  meta: {
+    isLastStep: boolean;
+  };
+}
+
+const QuizContext = createContext<QuizContextValue | null>(null);
+
+export function useQuiz(): QuizContextValue {
+  const ctx = use(QuizContext);
+  if (!ctx) {
+    throw new Error('useQuiz() must be used within <Quiz.Provider>');
+  }
+  return ctx;
+}
+
+// ──── Provider ────────────────────────────────────────────────────────────────
+
+export interface QuizProviderProps {
+  /** Step 0-based actual. */
+  step: number;
+  /** Total de steps. */
+  total: number;
+  /** ID de la opción actualmente seleccionada. */
+  selectedId: string | null;
+  /** Actions externas. */
+  onSelect: (optionId: string) => void;
+  onNext: () => void;
+  onBack: () => void;
+  children: ReactNode;
+}
+
+export function QuizProvider({ step, total, selectedId, onSelect, onNext, onBack, children }: QuizProviderProps) {
+  const config = QUIZ_STEPS[step];
+  if (!config) {
+    throw new Error(`Quiz step ${step} no existe (total: ${total})`);
+  }
+  const selectedIndex = config.options.findIndex((o) => o.id === selectedId);
+  const value = useMemo<QuizContextValue>(
+    () => ({
+      currentStep: step,
+      totalSteps: total,
+      config,
+      selectedId,
+      selectedIndex,
+      actions: { select: onSelect, next: onNext, back: onBack },
+      meta: { isLastStep: step === total - 1 },
+    }),
+    [step, total, config, selectedId, selectedIndex, onSelect, onNext, onBack],
+  );
+  return <QuizContext value={value}>{children}</QuizContext>;
+}
+
+// ──── Sub-componentes ──────────────────────────────────────────────────────────
+
+/**
+ * Frame: contenedor visual con animaciones de entrada y atajos de teclado.
+ * El `key` debe ser el step actual para que React lo remonte y resetee
+ * las animaciones en cada cambio.
+ */
+export function QuizFrame({ children }: { children: ReactNode }) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const optionsRef = useRef<HTMLDivElement>(null);
+  const { config, selectedId, actions } = useQuiz();
+
+  // Animaciones de entrada con gsap.context() (cleanup automático).
+  useEffect(() => {
+    if (!containerRef.current || !optionsRef.current) return;
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        containerRef.current,
+        { opacity: 0, y: 24, scale: 0.97 },
+        { opacity: 1, y: 0, scale: 1, duration: 0.55, ease: EASE.enter },
+      );
+      const cards = optionsRef.current?.children;
+      if (cards && cards.length > 0) {
+        gsap.fromTo(
+          Array.from(cards),
+          { opacity: 0, y: 20 },
+          { opacity: 1, y: 0, duration: 0.4, stagger: 0.08, ease: EASE.enter, delay: 0.15 },
+        );
+      }
+    }, containerRef);
+    return () => ctx.revert();
+  }, []);
+
+  // Atajos de teclado: 1-9 selecciona y autoavanza, Enter confirma, 0/Backspace vuelve.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+
+      if (e.key >= '1' && e.key <= '9') {
+        const idx = Number.parseInt(e.key, 10) - 1;
+        const opt = config.options[idx];
+        if (opt) {
+          e.preventDefault();
+          actions.select(opt.id);
+          setTimeout(() => actions.next(), 180);
+        }
+        return;
+      }
+      if (e.key === 'Enter' && selectedId !== null) {
+        e.preventDefault();
+        actions.next();
+        return;
+      }
+      if (e.key === '0' || e.key === 'Backspace') {
+        e.preventDefault();
+        actions.back();
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [config, selectedId, actions]);
+
+  return (
+    <div
+      ref={containerRef}
+      className="w-full max-w-3xl mono-glass p-7 md:p-10 rounded-3xl border border-white/20 shadow-2xl relative overflow-hidden"
+    >
+      <div className="absolute -top-20 -right-20 w-48 h-48 bg-white/5 rounded-full blur-3xl pointer-events-none" aria-hidden="true" />
+      {children}
+      <div ref={optionsRef} className="contents" />
+    </div>
+  );
+}
+
+/** Header del step: label + pregunta. */
+export function QuizHeader() {
+  const { config, currentStep } = useQuiz();
+  return (
+    <div className="mb-7">
+      <span className="code-font text-xs text-mono-subtext uppercase tracking-widest">
+        {'// '}{config.label}
+      </span>
+      <h2 className="text-2xl md:text-3xl font-extrabold text-white mt-1.5 leading-tight">
+        {config.question}
+      </h2>
+      <span className="sr-only">Paso {currentStep + 1}</span>
+    </div>
+  );
+}
+
+/** Grid de opciones radio. */
+export function QuizOptions() {
+  const { config, selectedId, actions } = useQuiz();
+  return (
+    <div className="grid md:grid-cols-2 gap-3 mb-8" role="radiogroup" aria-label={config.question}>
+      {config.options.map((opt, idx) => (
+        <button
+          key={opt.id}
+          id={`option-${opt.id}`}
+          onClick={() => actions.select(opt.id)}
+          className={`quiz-option ${selectedId === opt.id ? 'selected' : ''}`}
+          role="radio"
+          aria-checked={selectedId === opt.id}
+          aria-describedby={`desc-${opt.id}`}
+          aria-label={opt.title}
+        >
+          <div className="flex items-center justify-between mb-3">
+            <div className="option-icon" aria-hidden="true">{opt.icon}</div>
+            <span className="option-number code-font text-xs text-mono-subtext transition-colors duration-200" aria-hidden="true">
+              {String(idx + 1).padStart(2, '0')}
+            </span>
+          </div>
+          <h3 className="text-base font-bold text-white mb-1">{opt.title}</h3>
+          <p id={`desc-${opt.id}`} className="text-xs text-mono-subtext leading-relaxed">
+            {opt.description}
+          </p>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Footer: hint de atajos + botones de navegación. */
+export function QuizControls() {
+  const { selectedId, actions, meta, totalSteps } = useQuiz();
+  return (
+    <div className="flex items-center justify-between gap-4 flex-wrap">
+      <p className="code-font text-[10px] text-mono-subtext uppercase tracking-widest">
+        {COPY.quizControls.shortcutHint}
+      </p>
+      <div className="flex items-center gap-3">
+        <span className="code-font text-[10px] text-mono-subtext uppercase tracking-widest">
+          {COPY.quizControls.backButton}
+        </span>
+        <button
+          onClick={actions.next}
+          disabled={!selectedId}
+          id="quiz-next-btn"
+          className="group flex items-center gap-3 px-8 py-3.5 rounded-xl bg-white text-black font-extrabold text-xs tracking-widest transition-all duration-300 disabled:opacity-25 disabled:cursor-not-allowed hover:bg-slate-200 hover:scale-105 hover:shadow-glow"
+        >
+          {meta.isLastStep ? COPY.quizControls.finishButton : COPY.quizControls.nextButton}
+          <svg
+            aria-hidden="true"
+            className="w-4 h-4 transition-transform group-hover:translate-x-1"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M5 12h14M12 5l7 7-7 7" />
+          </svg>
+        </button>
+      </div>
+      <span className="sr-only">Total: {totalSteps} pasos</span>
+    </div>
+  );
+}
+
+/** ProgressBar envuelto en el Quiz context. */
+export function QuizProgress() {
+  const { currentStep, totalSteps, config, actions } = useQuiz();
+  return (
+    <ProgressBar current={currentStep + 1} total={totalSteps} label={config.label} onBack={actions.back} />
+  );
+}
+
+// ──── Compound export ─────────────────────────────────────────────────────────
+
+export const Quiz = {
+  Provider: QuizProvider,
+  Frame: QuizFrame,
+  Header: QuizHeader,
+  Options: QuizOptions,
+  Controls: QuizControls,
+  Progress: QuizProgress,
+};

@@ -1,14 +1,8 @@
 import { Suspense, lazy, useCallback, useReducer, useTransition } from 'react';
-import {
-  Monitor, Gamepad2, Gamepad, Tv, Smartphone,
-  BookOpen, Zap, Map, Puzzle,
-  Clock, Coffee, Moon, Infinity as InfinityIcon,
-  Flame, Smile, Brain, House,
-  Star, SlidersHorizontal, Medal, Shuffle,
-} from 'lucide-react';
 import StarfieldCanvas from './components/StarfieldCanvas';
 import ScanlineLayer from './components/ScanlineLayer';
 import AppHeader from './components/AppHeader';
+import { Quiz, QUIZ_STEPS } from './components/Quiz';
 import { COPY } from './data/copy';
 import { appReducer, initialState } from './state/appReducer';
 import { usePrefetchRecommendations } from './hooks/usePrefetchRecommendations';
@@ -16,92 +10,8 @@ import { applyTranslations, translateBatch } from './engine/translate';
 import { getRecommendations, type QuizAnswers, type ScoredGame } from './engine/recommender';
 
 const HeroView = lazy(() => import('./components/HeroView'));
-const QuizStep = lazy(() => import('./components/QuizStep'));
 const OracleScreen = lazy(() => import('./components/OracleScreen'));
 const ResultsScreen = lazy(() => import('./components/ResultsScreen'));
-
-// ──── Quiz data ────────────────────────────────────────────────────────────────
-
-interface QuizOption {
-  id: string;
-  icon: React.ReactNode;
-  title: string;
-  description: string;
-}
-
-interface QuizStepConfig {
-  step: number;
-  label: string;
-  question: string;
-  field: keyof QuizAnswers;
-  options: QuizOption[];
-}
-
-const ICON_PROPS = { className: 'w-6 h-6', strokeWidth: 1.5 } as const;
-
-const QUIZ_STEPS: QuizStepConfig[] = [
-  {
-    step: COPY.quizSteps.platform.stepNumber,
-    label: COPY.quizSteps.platform.label,
-    question: COPY.quizSteps.platform.question,
-    field: 'platform',
-    options: [
-      { id: 'pc', icon: <Monitor {...ICON_PROPS} />, title: COPY.quizSteps.platform.options.pc.title, description: COPY.quizSteps.platform.options.pc.description },
-      { id: 'playstation', icon: <Gamepad2 {...ICON_PROPS} />, title: COPY.quizSteps.platform.options.playstation.title, description: COPY.quizSteps.platform.options.playstation.description },
-      { id: 'xbox', icon: <Gamepad {...ICON_PROPS} />, title: COPY.quizSteps.platform.options.xbox.title, description: COPY.quizSteps.platform.options.xbox.description },
-      { id: 'nintendo', icon: <Tv {...ICON_PROPS} />, title: COPY.quizSteps.platform.options.nintendo.title, description: COPY.quizSteps.platform.options.nintendo.description },
-      { id: 'mobile', icon: <Smartphone {...ICON_PROPS} />, title: COPY.quizSteps.platform.options.mobile.title, description: COPY.quizSteps.platform.options.mobile.description },
-    ],
-  },
-  {
-    step: COPY.quizSteps.rhythm.stepNumber,
-    label: COPY.quizSteps.rhythm.label,
-    question: COPY.quizSteps.rhythm.question,
-    field: 'rhythm',
-    options: [
-      { id: 'narrative', icon: <BookOpen {...ICON_PROPS} />, title: COPY.quizSteps.rhythm.options.narrative.title, description: COPY.quizSteps.rhythm.options.narrative.description },
-      { id: 'action', icon: <Zap {...ICON_PROPS} />, title: COPY.quizSteps.rhythm.options.action.title, description: COPY.quizSteps.rhythm.options.action.description },
-      { id: 'openworld', icon: <Map {...ICON_PROPS} />, title: COPY.quizSteps.rhythm.options.openworld.title, description: COPY.quizSteps.rhythm.options.openworld.description },
-      { id: 'strategy', icon: <Puzzle {...ICON_PROPS} />, title: COPY.quizSteps.rhythm.options.strategy.title, description: COPY.quizSteps.rhythm.options.strategy.description },
-    ],
-  },
-  {
-    step: COPY.quizSteps.time.stepNumber,
-    label: COPY.quizSteps.time.label,
-    question: COPY.quizSteps.time.question,
-    field: 'time',
-    options: [
-      { id: 'quick', icon: <Clock {...ICON_PROPS} />, title: COPY.quizSteps.time.options.quick.title, description: COPY.quizSteps.time.options.quick.description },
-      { id: 'afternoon', icon: <Coffee {...ICON_PROPS} />, title: COPY.quizSteps.time.options.afternoon.title, description: COPY.quizSteps.time.options.afternoon.description },
-      { id: 'marathon', icon: <Moon {...ICON_PROPS} />, title: COPY.quizSteps.time.options.marathon.title, description: COPY.quizSteps.time.options.marathon.description },
-      { id: 'unlimited', icon: <InfinityIcon {...ICON_PROPS} />, title: COPY.quizSteps.time.options.unlimited.title, description: COPY.quizSteps.time.options.unlimited.description },
-    ],
-  },
-  {
-    step: COPY.quizSteps.mood.stepNumber,
-    label: COPY.quizSteps.mood.label,
-    question: COPY.quizSteps.mood.question,
-    field: 'mood',
-    options: [
-      { id: 'energetic', icon: <Flame {...ICON_PROPS} />, title: COPY.quizSteps.mood.options.energetic.title, description: COPY.quizSteps.mood.options.energetic.description },
-      { id: 'relaxed', icon: <Smile {...ICON_PROPS} />, title: COPY.quizSteps.mood.options.relaxed.title, description: COPY.quizSteps.mood.options.relaxed.description },
-      { id: 'curious', icon: <Brain {...ICON_PROPS} />, title: COPY.quizSteps.mood.options.curious.title, description: COPY.quizSteps.mood.options.curious.description },
-      { id: 'escapist', icon: <House {...ICON_PROPS} />, title: COPY.quizSteps.mood.options.escapist.title, description: COPY.quizSteps.mood.options.escapist.description },
-    ],
-  },
-  {
-    step: COPY.quizSteps.experience.stepNumber,
-    label: COPY.quizSteps.experience.label,
-    question: COPY.quizSteps.experience.question,
-    field: 'experience',
-    options: [
-      { id: 'casual', icon: <Star {...ICON_PROPS} />, title: COPY.quizSteps.experience.options.casual.title, description: COPY.quizSteps.experience.options.casual.description },
-      { id: 'intermediate', icon: <SlidersHorizontal {...ICON_PROPS} />, title: COPY.quizSteps.experience.options.intermediate.title, description: COPY.quizSteps.experience.options.intermediate.description },
-      { id: 'hardcore', icon: <Medal {...ICON_PROPS} />, title: COPY.quizSteps.experience.options.hardcore.title, description: COPY.quizSteps.experience.options.hardcore.description },
-      { id: 'any', icon: <Shuffle {...ICON_PROPS} />, title: COPY.quizSteps.experience.options.any.title, description: COPY.quizSteps.experience.options.any.description },
-    ],
-  },
-];
 
 // ──── App ──────────────────────────────────────────────────────────────────────
 
@@ -141,7 +51,6 @@ export default function App() {
     // Si es el último paso, primero transiciona a 'oracle' y arranca prefetch.
     if (state.step === QUIZ_STEPS.length - 1) {
       dispatch({ type: 'CONFIRM_STEP', field });
-      // Prefetch con el siguiente estado (incluye la respuesta recién confirmada).
       const finalAnswers = { ...state.answers, [field]: state.selectedOption as never };
       prefetch.prefetch(finalAnswers as QuizAnswers, state.sessionSeed || newSeed());
     } else {
@@ -175,8 +84,6 @@ export default function App() {
     });
   }, [prefetch]);
 
-  const stepData = QUIZ_STEPS[state.step];
-
   return (
     <>
       <a
@@ -198,19 +105,22 @@ export default function App() {
         <Suspense fallback={null}>
           {state.screen === 'hero' && <HeroView onStart={handleStart} />}
 
-          {state.screen === 'quiz' && stepData && (
-            <QuizStep
-              key={state.step}
-              step={stepData.step}
+          {state.screen === 'quiz' && (
+            <Quiz.Provider
+              step={state.step}
               total={QUIZ_STEPS.length}
-              label={stepData.label}
-              question={stepData.question}
-              options={stepData.options}
               selectedId={state.selectedOption}
               onSelect={handleSelect}
               onNext={handleNext}
               onBack={handleBack}
-            />
+            >
+              <Quiz.Frame key={state.step}>
+                <Quiz.Progress />
+                <Quiz.Header />
+                <Quiz.Options />
+                <Quiz.Controls />
+              </Quiz.Frame>
+            </Quiz.Provider>
           )}
 
           {state.screen === 'oracle' && <OracleScreen onComplete={handleOracleComplete} />}

@@ -43,6 +43,12 @@
       "rules": {
         "oxc/no-map-spread": "off"
       }
+    },
+    {
+      "files": ["src/components/Quiz.tsx"],
+      "rules": {
+        "react/only-export-components": "off"
+      }
     }
   ]
 }
