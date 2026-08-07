@@ -5,20 +5,43 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
-  <!-- SEO -->
+  <!-- SEO principal -->
   <title>GuruGamer — Encuentra Tu Juego Ideal | Recomendador Inteligente</title>
   <meta name="description"
-    content="GuruGamer analiza tu estado de ánimo, tiempo disponible y preferencias de juego para recomendarte el videojuego perfecto. Powered by Vector Recommendation Engine v2.0." />
+    content="GuruGamer analiza tu estado de ánimo, tiempo disponible y preferencias mecánicas para recomendarte el videojuego perfecto. Powered by Vector Recommendation Engine v2.0." />
   <meta name="keywords"
     content="recomendador videojuegos, qué juego jugar, recomendaciones gaming, juego ideal, GuruGamer" />
+  <meta name="author" content="GuruGamer" />
   <meta name="theme-color" content="#0A0C10" />
+  <meta name="robots" content="index, follow, max-image-preview:large" />
+
+  <!-- Canonical -->
+  <link rel="canonical" href="https://gurugamer.app/" />
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="/logo/ggsiueta.png" />
+
+  <!-- Logo precargado (LCP hero) -->
+  <link rel="preload" as="image" href="/logo/ggsiueta.png" />
 
   <!-- Open Graph -->
-  <meta property="og:title" content="GuruGamer — Encuentra Tu Juego Ideal" />
-  <meta property="og:description" content="Responde 5 preguntas y descubre tu próximo videojuego favorito." />
   <meta property="og:type" content="website" />
+  <meta property="og:title" content="GuruGamer — Encuentra Tu Juego Ideal" />
+  <meta property="og:description" content="Responde 5 preguntas y descubre tu próximo videojuego favorito. Análisis de mood, tiempo y mecánicas." />
+  <meta property="og:image" content="https://gurugamer.app/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="GuruGamer — Encuentra tu próximo juego ideal" />
+  <meta property="og:url" content="https://gurugamer.app/" />
+  <meta property="og:locale" content="es_ES" />
+  <meta property="og:site_name" content="GuruGamer" />
 
-  <link rel="icon" type="image/png" href="/logo/ggsiueta.png" />
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="GuruGamer — Encuentra Tu Juego Ideal" />
+  <meta name="twitter:description" content="Responde 5 preguntas y descubre tu próximo videojuego favorito." />
+  <meta name="twitter:image" content="https://gurugamer.app/og-image.png" />
+  <meta name="twitter:image:alt" content="GuruGamer — Encuentra tu próximo juego ideal" />
 
   <!-- Fuentes (Plus Jakarta Sans + JetBrains Mono) -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -26,6 +49,82 @@
   <link
     href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;700&family=Plus+Jakarta+Sans:wght@300;400;600;800&display=swap"
     rel="stylesheet" />
+
+  <!-- Structured data: WebApplication + FAQ + Organization -->
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebApplication",
+      "name": "GuruGamer",
+      "alternateName": "GuruGamer — Recomendador de Videojuegos",
+      "url": "https://gurugamer.app/",
+      "applicationCategory": "GameApplication",
+      "operatingSystem": "Web",
+      "description": "Recomendador inteligente de videojuegos basado en estado de ánimo, tiempo disponible y preferencias mecánicas.",
+      "inLanguage": "es",
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "EUR"
+      },
+      "featureList": [
+        "Quiz de 5 pasos",
+        "Análisis vectorial de mood y tiempo",
+        "Recomendaciones de IGDB",
+        "Fallback local con 40+ juegos",
+        "Accesibilidad WCAG 2.2 AA"
+      ]
+    }
+  </script>
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "¿Cómo elige GuruGamer el juego ideal para mí?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Respondes 5 preguntas sobre plataforma, ritmo, tiempo, estado de ánimo y experiencia. El motor vectorial puntúa más de 36 factores y devuelve un top 3 priorizando joyas ocultas más una elección popular."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "¿Necesito una cuenta para usar GuruGamer?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No. GuruGamer es completamente anónimo y gratuito. No pedimos email ni registro."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "¿Funciona sin conexión?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Sí. Si el backend no responde, GuruGamer activa automáticamente un modo local con más de 40 juegos curados para que siempre recibas recomendaciones."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "¿Qué fuente de datos utiliza GuruGamer?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Principalmente IGDB (Internet Game Database) a través de un proxy. Como respaldo, una base de datos local curada de 36 juegos."
+          }
+        }
+      ]
+    }
+  </script>
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "Organization",
+      "name": "GuruGamer",
+      "url": "https://gurugamer.app/",
+      "logo": "https://gurugamer.app/logo/ggsiueta.png"
+    }
+  </script>
 </head>
 
 <body>

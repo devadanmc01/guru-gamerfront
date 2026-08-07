@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, memo } from 'react';
 import gsap from 'gsap';
+import { Flip } from 'gsap/Flip';
 import type { ScoredGame } from '../engine/recommender';
 import { COPY } from '../data/copy';
-import { prefersReducedMotion } from '../lib/motion';
+import { cn } from '../lib/cn';
+import { EASE, usePrefersReducedMotion } from '../lib/motion';
+import { useGsapContext } from '../hooks/useGsapContext';
+import { useCountUp } from '../hooks/useCountUp';
 import GameDetailModal from './GameDetailModal';
 import GameCover from './GameCover';
 
@@ -12,41 +16,20 @@ interface GameCardProps {
   onOpen: (game: ScoredGame) => void;
 }
 
-function useCountUp(target: number, duration = 1200, delay = 0) {
-  const [value, setValue] = useState(0);
-  useEffect(() => {
-    if (prefersReducedMotion()) {
-      setValue(target);
-      return;
-    }
-    let start: number | null = null;
-    let frame: number;
-    const step = (timestamp: number) => {
-      if (!start) start = timestamp + delay;
-      const elapsed = Math.max(0, timestamp - start);
-      const progress = Math.min(elapsed / duration, 1);
-      const eased = 1 - Math.pow(1 - progress, 3); // ease-out cubic
-      setValue(Math.round(eased * target));
-      if (progress < 1) frame = requestAnimationFrame(step);
-    };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
-  }, [target, duration, delay]);
-  return value;
-}
-
-function GameCard({ game, index, onOpen }: GameCardProps) {
-  const count = useCountUp(game.matchPercent, 1000, index * 150 + 300);
+const GameCard = memo(function GameCard({ game, index, onOpen }: GameCardProps) {
+  const count = useCountUp(game.matchPercent, { duration: 1, delay: index * 0.15 + 0.3 });
   const cardRef = useRef<HTMLButtonElement>(null);
+  const reducedMotion = usePrefersReducedMotion();
 
-  useEffect(() => {
-    if (!cardRef.current || prefersReducedMotion()) return;
+  // Entrance: solo en mount. El reordenamiento del reroll lo maneja Flip.
+  useGsapContext(() => {
+    if (!cardRef.current || reducedMotion) return;
     gsap.fromTo(
       cardRef.current,
       { opacity: 0, y: 32, scale: 0.95 },
-      { opacity: 1, y: 0, scale: 1, duration: 0.55, ease: 'power2.out', delay: index * 0.12 }
+      { opacity: 1, y: 0, scale: 1, duration: 0.55, ease: EASE.enter, delay: index * 0.12 },
     );
-  }, [index]);
+  }, cardRef, []);
 
   const isTop = index === 0;
 
@@ -55,12 +38,16 @@ function GameCard({ game, index, onOpen }: GameCardProps) {
       ref={cardRef}
       type="button"
       onClick={() => onOpen(game)}
+      data-flip-id={game.id}
       aria-label={COPY.results.openCtaAria.replace('{title}', game.title)}
-      className={`relative rounded-2xl overflow-hidden border transition-all duration-300 group text-left cursor-pointer hover:-translate-y-1 hover:shadow-[0_12px_40px_rgba(255,255,255,0.08)] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 ${
+      className={cn(
+        'relative rounded-2xl overflow-hidden border transition-all duration-300 group text-left cursor-pointer',
+        'hover:-translate-y-1 hover:shadow-card-hover',
+        'focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60',
         isTop
-          ? 'border-white/40 shadow-[0_0_30px_rgba(255,255,255,0.06)]'
-          : 'border-white/15 hover:border-white/30'
-      }`}
+          ? 'border-white/40 shadow-top-match'
+          : 'border-white/15 hover:border-white/30',
+      )}
     >
       <GameCover
         coverGradient={game.coverGradient}
@@ -127,7 +114,7 @@ function GameCard({ game, index, onOpen }: GameCardProps) {
       </div>
     </button>
   );
-}
+});
 
 interface ResultsScreenProps {
   games: ScoredGame[];
@@ -138,32 +125,69 @@ interface ResultsScreenProps {
 
 export default function ResultsScreen({ games, sessionSeed, onReroll, onRestart }: ResultsScreenProps) {
   const headerRef = useRef<HTMLDivElement>(null);
-  const [selectedGame, setSelectedGame] = useState<ScoredGame | null>(null);
+  const gridRef = useRef<HTMLDivElement>(null);
+  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const returnFocusRef = useRef<HTMLButtonElement>(null);
+  const reducedMotion = usePrefersReducedMotion();
+  const flipStateRef = useRef<Flip.FlipState | null>(null);
 
-  useEffect(() => {
-    if (headerRef.current && !prefersReducedMotion()) {
+  useGsapContext(() => {
+    if (headerRef.current && !reducedMotion) {
       gsap.fromTo(
         headerRef.current,
         { opacity: 0, y: -16 },
-        { opacity: 1, y: 0, duration: 0.6, ease: 'power2.out' }
+        { opacity: 1, y: 0, duration: 0.6, ease: EASE.enter },
       );
     }
-  }, []);
+  }, headerRef);
+
+  // Flip: captura el estado tras cada paint para animar el reordenamiento
+  // del reroll desde la posición anterior a la nueva.
+  useEffect(() => {
+    if (!gridRef.current || reducedMotion) return;
+    const cards = gridRef.current.querySelectorAll<HTMLElement>('[data-flip-id]');
+    if (cards.length === 0) return;
+    flipStateRef.current = Flip.getState(cards, { props: 'borderColor,boxShadow' });
+  });
+
+  useLayoutEffect(() => {
+    if (!flipStateRef.current || reducedMotion) return;
+    Flip.from(flipStateRef.current, {
+      duration: 0.6,
+      ease: EASE.inOut,
+      scale: true,
+      absolute: true,
+    });
+    flipStateRef.current = null;
+    // reducedMotion se consulta solo para condicionar la animación; incluirlo
+    // dispararía el efecto cada vez que cambie, que no es lo deseado.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [games, sessionSeed]);
 
   const handleOpen = (game: ScoredGame) => {
     returnFocusRef.current = document.activeElement as HTMLButtonElement;
-    setSelectedGame(game);
+    const idx = games.findIndex((g) => g.id === game.id);
+    setSelectedIndex(idx >= 0 ? idx : null);
   };
 
-  const handleClose = () => setSelectedGame(null);
+  const handleClose = () => setSelectedIndex(null);
+
+  const handlePrev = () => {
+    setSelectedIndex((i) => (i !== null && i > 0 ? i - 1 : i));
+  };
+
+  const handleNext = () => {
+    setSelectedIndex((i) => (i !== null && i < games.length - 1 ? i + 1 : i));
+  };
+
+  const selectedGame = selectedIndex !== null ? games[selectedIndex] ?? null : null;
 
   return (
-    <div className="w-full max-w-4xl space-y-6" aria-live="polite">
+    <div className="w-full max-w-4xl space-y-6" role="status" aria-live="polite" aria-atomic="false">
       {/* Header */}
       <div ref={headerRef} className="text-center space-y-2">
         <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-white/20 bg-white/5 code-font text-xs tracking-widest uppercase text-mono-subtext">
-          <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+          <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" aria-hidden="true" />
           {COPY.results.badge}
         </span>
         <h2 className="text-3xl md:text-4xl font-extrabold text-white">
@@ -176,10 +200,10 @@ export default function ResultsScreen({ games, sessionSeed, onReroll, onRestart 
 
       {/* Game cards grid */}
       {games.length > 0 ? (
-        <div className="grid md:grid-cols-2 gap-4">
+        <div ref={gridRef} className="grid md:grid-cols-2 gap-4">
           {games.map((game, i) => (
             <GameCard
-              key={game.id + '-' + sessionSeed + '-' + i}
+              key={game.id}
               game={game}
               index={i}
               onOpen={handleOpen}
@@ -187,8 +211,26 @@ export default function ResultsScreen({ games, sessionSeed, onReroll, onRestart 
           ))}
         </div>
       ) : (
-        <div className="mono-glass rounded-2xl border border-white/20 p-10 text-center">
-          <p className="text-mono-subtext">{COPY.results.emptyMessage}</p>
+        <div className="mono-glass rounded-2xl border border-white/20 p-10 text-center space-y-4">
+          <div className="flex justify-center" aria-hidden="true">
+            <svg
+              className="w-16 h-16 text-mono-subtext opacity-50"
+              viewBox="0 0 64 64"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <circle cx="32" cy="32" r="20" />
+              <path d="M22 32h20M32 22v20" className="opacity-30" />
+              <path d="M12 12l8 8M52 12l-8 8M12 52l8-8M52 52l-8-8" className="opacity-50" />
+            </svg>
+          </div>
+          <p className="text-mono-subtext text-sm">{COPY.results.emptyMessage}</p>
+          <p className="code-font text-[10px] text-mono-subtext/70 uppercase tracking-widest">
+            {COPY.results.emptyHint}
+          </p>
         </div>
       )}
 
@@ -197,6 +239,7 @@ export default function ResultsScreen({ games, sessionSeed, onReroll, onRestart 
         <button
           id="reroll-btn"
           onClick={onReroll}
+          aria-label={COPY.results.rerollAria}
           className="inline-flex items-center gap-3 px-6 py-3 rounded-xl border border-white/40 bg-white/10 text-white code-font text-xs tracking-widest uppercase transition-all duration-300 hover:bg-white/20 hover:border-white/70 hover:scale-105"
         >
           <svg aria-hidden="true" className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -208,6 +251,7 @@ export default function ResultsScreen({ games, sessionSeed, onReroll, onRestart 
         <button
           id="restart-btn"
           onClick={onRestart}
+          aria-label={COPY.results.restartAria}
           className="inline-flex items-center gap-3 px-8 py-3 rounded-xl border border-white/25 bg-white/5 text-white code-font text-xs tracking-widest uppercase transition-all duration-300 hover:bg-white/10 hover:border-white/50 hover:scale-105"
         >
           <svg aria-hidden="true" className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -218,10 +262,14 @@ export default function ResultsScreen({ games, sessionSeed, onReroll, onRestart 
         </button>
       </div>
 
-      {selectedGame && (
+      {selectedGame && selectedIndex !== null && (
         <GameDetailModal
           game={selectedGame}
+          totalGames={games.length}
+          currentIndex={selectedIndex}
           onClose={handleClose}
+          onPrevious={handlePrev}
+          onNext={handleNext}
           returnFocusRef={returnFocusRef}
         />
       )}

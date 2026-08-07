@@ -1,7 +1,8 @@
-import { useRef, useEffect } from 'react';
+import { useRef } from 'react';
 import gsap from 'gsap';
 import { COPY } from '../data/copy';
-import { prefersReducedMotion } from '../lib/motion';
+import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
+import { useGsapContext } from '../hooks/useGsapContext';
 
 interface HeroViewProps {
   onStart: () => void;
@@ -9,19 +10,20 @@ interface HeroViewProps {
 
 export default function HeroView({ onStart }: HeroViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const reducedMotion = usePrefersReducedMotion();
 
-  useEffect(() => {
-    if (!containerRef.current || prefersReducedMotion()) return;
+  useGsapContext(() => {
+    if (!containerRef.current || reducedMotion) return;
     const children = Array.from(containerRef.current.children) as HTMLElement[];
     gsap.fromTo(
       children,
       { opacity: 0, y: 30 },
-      { opacity: 1, y: 0, duration: 0.7, stagger: 0.12, ease: 'power2.out', delay: 0.2 }
+      { opacity: 1, y: 0, duration: 0.7, stagger: 0.12, ease: 'power2.out', delay: 0.2 },
     );
-  }, []);
+  }, containerRef);
 
   const handleStart = () => {
-    if (!containerRef.current || prefersReducedMotion()) {
+    if (!containerRef.current || reducedMotion) {
       onStart();
       return;
     }
@@ -42,18 +44,20 @@ export default function HeroView({ onStart }: HeroViewProps) {
       <div ref={containerRef} className="space-y-8">
         {/* Logo */}
         <div className="relative w-80 h-80 mx-auto flex items-center justify-center">
-          <div className="absolute inset-0 rounded-full bg-white/10 blur-3xl animate-pulse-slow" />
+          <div className="absolute inset-0 rounded-full bg-white/10 blur-3xl animate-pulse-slow" aria-hidden="true" />
           <img
             src="/logo/ggsiueta.png"
-            alt="GuruGamer Logo"
+            alt="GuruGamer — logotipo"
             className="relative w-full h-full object-contain logo-mask opacity-90 drop-shadow-[0_0_20px_rgba(255,255,255,0.4)]"
+            decoding="async"
+            fetchPriority="high"
           />
         </div>
 
         {/* Text */}
         <div className="space-y-4">
           <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-white/20 bg-white/5 code-font text-xs text-mono-subtext tracking-widest uppercase">
-            <svg className="w-4 h-4 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+            <svg aria-hidden="true" className="w-4 h-4 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3z" />
             </svg>
             {COPY.hero.badge}
@@ -78,6 +82,7 @@ export default function HeroView({ onStart }: HeroViewProps) {
           >
             {COPY.hero.startButton}
             <svg
+              aria-hidden="true"
               className="w-4 h-4 transition-transform group-hover:translate-x-1"
               viewBox="0 0 24 24"
               fill="none"

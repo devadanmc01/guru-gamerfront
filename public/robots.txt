@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+
+# Block API proxy routes from being indexed
+Disallow: /api/
+
+Sitemap: /sitemap.xml

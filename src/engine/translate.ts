@@ -5,6 +5,8 @@
 // caller degrada mostrando el texto original.
 // ============================================================================
 
+import { logger } from '../lib/logger';
+
 const API_BASE: string = import.meta.env.VITE_API_BASE_URL ?? '';
 const TRANSLATE_URL = `${API_BASE}/api/translate`;
 const TIMEOUT_MS = 6000;
@@ -38,7 +40,7 @@ export async function translateBatch(
     });
 
     if (!response.ok) {
-      console.warn('[translate] HTTP', response.status);
+      logger.warn('translate HTTP', response.status);
       return new Map();
     }
 
@@ -52,7 +54,7 @@ export async function translateBatch(
     return map;
   } catch (error) {
     if ((error as Error).name !== 'AbortError') {
-      console.warn('[translate] request failed:', error);
+      logger.warn('translate request failed:', error);
     }
     return new Map();
   } finally {

@@ -29,7 +29,7 @@ export const COPY = {
     stats: [
       { value: '40+', label: 'Juegos' },
       { value: '5', label: 'Pasos' },
-      { value: '∞', label: 'Combinaciones' },
+      { value: 'v2.0', label: 'Vector Engine' },
     ],
   },
 
@@ -40,6 +40,7 @@ export const COPY = {
     backButton: 'ATRÁS',
     nextButton: 'SIGUIENTE',
     finishButton: 'ANALIZAR',
+    shortcutHint: '[1-4] seleccionar · [ENTER] continuar · [0] atrás',
   },
 
   // --------------------------------------------------------------------------
@@ -212,8 +213,11 @@ export const COPY = {
     openCtaHint: 'Ver detalles',
     openCtaAria: 'Ver detalles de {title}',
     emptyMessage: 'No se encontraron recomendaciones para tu perfil. Prueba con otra consulta.',
+    emptyHint: 'Prueba otra ronda o reinicia el cuestionario',
     restartButton: 'Nueva Consulta',
     rerollButton: 'Otra Ronda',
+    rerollAria: 'Generar nuevas recomendaciones con un orden distinto',
+    restartAria: 'Volver a la pantalla inicial',
     detail: {
       closeAria: 'Cerrar detalle del juego',
       backdropAria: 'Cerrar',
@@ -224,6 +228,11 @@ export const COPY = {
       yearLabel: 'Año',
       ctaSteam: 'Abrir en Steam',
       ctaIgdb: 'Abrir en IGDB',
+      previousAria: 'Juego anterior',
+      nextAria: 'Siguiente juego',
+      navigationHint: 'Pulsa',
+      navigateShort: 'para navegar,',
+      closeShort: 'para cerrar',
     },
   },
 
@@ -236,5 +245,19 @@ export const COPY = {
       'GuruGamer analiza tu estado de ánimo, tiempo disponible y preferencias de juego para recomendarte el videojuego perfecto. Powered by Vector Recommendation Engine v2.0.',
     keywords:
       'recomendador videojuegos, qué juego jugar, recomendaciones gaming, juego ideal, GuruGamer',
+  },
+
+  // --------------------------------------------------------------------------
+  // 8. ACCESIBILIDAD
+  // --------------------------------------------------------------------------
+  a11y: {
+    skipLink: 'Saltar al contenido principal',
+    oracleLiveRegion: 'Analizando tu perfil gamer',
+    resultsLiveRegion: '{count} recomendaciones generadas',
+    oracleCompleted: 'Análisis completado. Mostrando recomendaciones.',
+    systemStatus: {
+      online: 'Recomendador conectado al backend',
+      local: 'Recomendador en modo local sin conexión al backend',
+    },
   },
 };

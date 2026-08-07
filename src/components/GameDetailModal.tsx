@@ -1,45 +1,49 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import gsap from 'gsap';
 import type { ScoredGame } from '../engine/recommender';
 import { COPY } from '../data/copy';
-import { prefersReducedMotion } from '../lib/motion';
+import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
+import { useGsapContext } from '../hooks/useGsapContext';
+import { useCountUp } from '../hooks/useCountUp';
 import GameCover from './GameCover';
 
 interface GameDetailModalProps {
   game: ScoredGame;
+  totalGames: number;
+  currentIndex: number;
   onClose: () => void;
+  onPrevious?: () => void;
+  onNext?: () => void;
   /** Elemento al que devolver el foco cuando se cierra el modal. */
   returnFocusRef?: React.RefObject<HTMLElement | null>;
 }
 
-function useCountUp(target: number, duration = 1000): number {
-  const [value, setValue] = useState(0);
-  useEffect(() => {
-    if (prefersReducedMotion()) {
-      setValue(target);
-      return;
-    }
-    let start: number | null = null;
-    let frame: number;
-    const step = (timestamp: number) => {
-      if (!start) start = timestamp;
-      const elapsed = Math.max(0, timestamp - start);
-      const progress = Math.min(elapsed / duration, 1);
-      const eased = 1 - Math.pow(1 - progress, 3);
-      setValue(Math.round(eased * target));
-      if (progress < 1) frame = requestAnimationFrame(step);
-    };
-    frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
-  }, [target, duration]);
-  return value;
-}
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(',');
 
-export default function GameDetailModal({ game, onClose, returnFocusRef }: GameDetailModalProps) {
+export default function GameDetailModal({
+  game,
+  totalGames,
+  currentIndex,
+  onClose,
+  onPrevious,
+  onNext,
+  returnFocusRef,
+}: GameDetailModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const match = useCountUp(game.matchPercent);
   const titleId = 'game-detail-title';
+  const descriptionId = 'game-detail-description';
+  const hasPrev = currentIndex > 0;
+  const hasNext = currentIndex < totalGames - 1;
+  const reducedMotion = usePrefersReducedMotion();
 
   // Enfoca el botón cerrar al abrir y restaura foco al cerrar.
   useEffect(() => {
@@ -50,10 +54,40 @@ export default function GameDetailModal({ game, onClose, returnFocusRef }: GameD
     };
   }, [returnFocusRef]);
 
-  // Cierre con Escape + bloqueo de scroll del body.
+  // Teclado: Escape cierra, flechas navegan, Tab cicla dentro del modal.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key === 'ArrowLeft' && hasPrev && onPrevious) {
+        e.preventDefault();
+        onPrevious();
+        return;
+      }
+      if (e.key === 'ArrowRight' && hasNext && onNext) {
+        e.preventDefault();
+        onNext();
+        return;
+      }
+      if (e.key === 'Tab' && panelRef.current) {
+        const focusables = Array.from(
+          panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+        ).filter((el) => !el.hasAttribute('disabled') && el.offsetParent !== null);
+        if (focusables.length === 0) return;
+        const first = focusables[0]!;
+        const last = focusables[focusables.length - 1]!;
+        const active = document.activeElement as HTMLElement | null;
+        if (e.shiftKey && (active === first || !panelRef.current.contains(active))) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && active === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
     document.addEventListener('keydown', onKey);
     const prevOverflow = document.body.style.overflow;
@@ -62,17 +96,17 @@ export default function GameDetailModal({ game, onClose, returnFocusRef }: GameD
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = prevOverflow;
     };
-  }, [onClose]);
+  }, [onClose, onPrevious, onNext, hasPrev, hasNext]);
 
   // Animación de entrada.
-  useEffect(() => {
-    if (!panelRef.current || prefersReducedMotion()) return;
+  useGsapContext(() => {
+    if (!panelRef.current || reducedMotion) return;
     gsap.fromTo(
       panelRef.current,
       { opacity: 0, scale: 0.95, y: 8 },
       { opacity: 1, scale: 1, y: 0, duration: 0.2, ease: 'power2.out' },
     );
-  }, []);
+  }, panelRef);
 
   const ctaLabel = game.source === 'igdb' ? COPY.results.detail.ctaIgdb : COPY.results.detail.ctaSteam;
 
@@ -81,14 +115,20 @@ export default function GameDetailModal({ game, onClose, returnFocusRef }: GameD
       role="presentation"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
       onClick={onClose}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onClose();
+        }
+      }}
     >
       <div
         ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        onClick={(e) => e.stopPropagation()}
-        className="mono-glass relative w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-white/20 shadow-[0_20px_80px_rgba(0,0,0,0.6)]"
+        aria-describedby={descriptionId}
+        className="mono-glass relative w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-white/20 shadow-modal"
       >
         <GameCover
           coverGradient={game.coverGradient}
@@ -96,7 +136,7 @@ export default function GameDetailModal({ game, onClose, returnFocusRef }: GameD
           className="h-56 sm:h-64 w-full"
           roundedTop
         >
-          <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent pointer-events-none" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-transparent pointer-events-none" aria-hidden="true" />
 
           <div className="absolute top-4 left-4 flex items-center gap-2">
             {game.isWildcard ? (
@@ -106,7 +146,7 @@ export default function GameDetailModal({ game, onClose, returnFocusRef }: GameD
             ) : null}
           </div>
 
-          <div className="absolute top-4 right-14 flex items-baseline gap-1">
+          <div className="absolute top-4 right-14 flex items-baseline gap-1" aria-live="polite" aria-atomic="true">
             <span className="code-font text-4xl font-extrabold text-white drop-shadow-lg">{match}</span>
             <span className="code-font text-base text-white/70">%</span>
           </div>
@@ -132,13 +172,13 @@ export default function GameDetailModal({ game, onClose, returnFocusRef }: GameD
             </h2>
             <p className="code-font text-xs text-mono-subtext mt-1.5">
               <span>{COPY.results.detail.developerLabel}: {game.developer}</span>
-              <span className="mx-2 text-white/30">·</span>
+              <span className="mx-2 text-white/30" aria-hidden="true">·</span>
               <span>{COPY.results.detail.yearLabel}: {game.year}</span>
             </p>
           </header>
 
           <section>
-            <p className="text-sm text-white/80 leading-relaxed whitespace-pre-line">
+            <p id={descriptionId} className="text-sm text-white/80 leading-relaxed whitespace-pre-line">
               {game.description}
             </p>
           </section>
@@ -179,8 +219,45 @@ export default function GameDetailModal({ game, onClose, returnFocusRef }: GameD
             </div>
           </section>
 
-          {game.steamUrl && (
-            <div className="pt-2">
+          <div className="flex flex-wrap items-center gap-2 code-font text-[10px] text-mono-subtext/80">
+            <span>{COPY.results.detail.navigationHint}</span>
+            <kbd className="px-1.5 py-0.5 rounded border border-white/20 bg-white/5 text-white/70">←</kbd>
+            <kbd className="px-1.5 py-0.5 rounded border border-white/20 bg-white/5 text-white/70">→</kbd>
+            <span>{COPY.results.detail.navigateShort}</span>
+            <kbd className="px-1.5 py-0.5 rounded border border-white/20 bg-white/5 text-white/70">Esc</kbd>
+            <span>{COPY.results.detail.closeShort}</span>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onPrevious}
+                disabled={!hasPrev}
+                aria-label={COPY.results.detail.previousAria}
+                className="w-10 h-10 rounded-full border border-white/20 bg-white/5 text-white flex items-center justify-center transition-colors hover:bg-white/10 disabled:opacity-30 disabled:cursor-not-allowed"
+              >
+                <svg aria-hidden="true" className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M19 12H5M12 5l-7 7 7 7" />
+                </svg>
+              </button>
+              <span className="code-font text-xs text-mono-subtext" aria-live="polite">
+                {currentIndex + 1} / {totalGames}
+              </span>
+              <button
+                type="button"
+                onClick={onNext}
+                disabled={!hasNext}
+                aria-label={COPY.results.detail.nextAria}
+                className="w-10 h-10 rounded-full border border-white/20 bg-white/5 text-white flex items-center justify-center transition-colors hover:bg-white/10 disabled:opacity-30 disabled:cursor-not-allowed"
+              >
+                <svg aria-hidden="true" className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M5 12h14M12 5l7 7-7 7" />
+                </svg>
+              </button>
+            </div>
+
+            {game.steamUrl && (
               <a
                 href={game.steamUrl}
                 target="_blank"
@@ -192,8 +269,8 @@ export default function GameDetailModal({ game, onClose, returnFocusRef }: GameD
                   <path d="M7 17 17 7M9 7h8v8" />
                 </svg>
               </a>
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </div>
     </div>

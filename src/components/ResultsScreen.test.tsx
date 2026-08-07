@@ -3,11 +3,29 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 import ResultsScreen from './ResultsScreen';
 import type { ScoredGame } from '../engine/recommender';
 
+const { flipMocks } = vi.hoisted(() => {
+  return {
+    flipMocks: {
+      getState: vi.fn(() => ({ targets: [], props: 'borderColor,boxShadow' })),
+      from: vi.fn(),
+    },
+  };
+});
+
 vi.mock('gsap', () => ({
   default: {
     fromTo: vi.fn(),
+    to: vi.fn(() => ({ kill: vi.fn() })),
+    set: vi.fn(),
+    context: (setup: () => void) => {
+      setup();
+      return { revert: vi.fn() };
+    },
+    registerPlugin: vi.fn(),
+    matchMedia: () => ({ add: vi.fn(), revert: vi.fn() }),
   },
 }));
+vi.mock('gsap/Flip', () => ({ Flip: flipMocks }));
 
 function makeScoredGame(overrides: Partial<ScoredGame> = {}): ScoredGame {
   return {
@@ -71,5 +89,39 @@ describe('<ResultsScreen />', () => {
     );
 
     expect(screen.getByText(/No se encontraron recomendaciones/i)).toBeInTheDocument();
+  });
+
+  it('captura el estado de las cards tras montar (Flip.getState)', async () => {
+    flipMocks.getState.mockClear();
+    render(
+      <ResultsScreen games={[makeScoredGame()]} sessionSeed={1} onReroll={() => {}} onRestart={() => {}} />,
+    );
+    // Esperar al useEffect post-paint
+    await new Promise((r) => setTimeout(r, 0));
+    expect(flipMocks.getState).toHaveBeenCalled();
+    const call = flipMocks.getState.mock.calls[0];
+    expect(call).toBeDefined();
+    const targets = (call as unknown[])[0] as unknown as NodeListOf<HTMLElement>;
+    expect(targets.length).toBe(1);
+  });
+
+  it('usa Flip.from cuando cambia el seed (reroll)', async () => {
+    flipMocks.getState.mockClear();
+    flipMocks.from.mockClear();
+    const { rerender } = render(
+      <ResultsScreen games={[makeScoredGame()]} sessionSeed={1} onReroll={() => {}} onRestart={() => {}} />,
+    );
+    await new Promise((r) => setTimeout(r, 0));
+    expect(flipMocks.getState).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <ResultsScreen
+        games={[makeScoredGame({ id: 'new-game', title: 'Nuevo Juego' })]}
+        sessionSeed={2}
+        onReroll={() => {}}
+        onRestart={() => {}}
+      />,
+    );
+    expect(flipMocks.from).toHaveBeenCalled();
   });
 });

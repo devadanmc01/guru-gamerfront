@@ -15,6 +15,7 @@ import {
   PLATFORM_TO_LOCAL_KEYWORDS,
 } from './taxonomy';
 import { queryIgdbGames, type IgdbGame } from './igdb';
+import { logger } from '../lib/logger';
 
 // ──── Tipos públicos ─────────────────────────────────────────────────────────
 
@@ -295,9 +296,9 @@ export async function getRecommendations(
       return { games: pickRecommendations(scored, seed), source: 'igdb' };
     }
 
-    console.warn('[GuruGamer] IGDB devolvió 0 resultados. Usando motor local.');
+    logger.warn('IGDB devolvió 0 resultados. Usando motor local.');
   } catch (error) {
-    console.warn('[GuruGamer] Backend IGDB no disponible. Usando motor local.', error);
+    logger.warn('Backend IGDB no disponible. Usando motor local.', error);
   }
 
   return { games: getLocalRecommendations(targets, seed), source: 'local' };

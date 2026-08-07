@@ -1,12 +1,14 @@
+import { memo } from 'react';
 import { COPY } from '../data/copy';
 import type { GameSource } from '../engine/recommender';
+import { cn } from '../lib/cn';
 
 interface AppHeaderProps {
   /** Fuente de la última recomendación: 'igdb' (backend online) | 'local' (fallback) */
   backendStatus?: GameSource | null;
 }
 
-export default function AppHeader({ backendStatus = null }: AppHeaderProps) {
+const AppHeader = memo(function AppHeader({ backendStatus = null }: AppHeaderProps) {
   const isLocalMode = backendStatus === 'local';
 
   return (
@@ -14,7 +16,8 @@ export default function AppHeader({ backendStatus = null }: AppHeaderProps) {
       <div className="flex items-center gap-3">
         <img
           src="/logo/ggsiueta.png"
-          alt="GuruGamer Logo"
+          alt=""
+          aria-hidden="true"
           className="w-12 h-12 object-contain logo-mask"
         />
         <span className="font-extrabold text-xl tracking-wider text-white">
@@ -25,14 +28,18 @@ export default function AppHeader({ backendStatus = null }: AppHeaderProps) {
       <div className="hidden md:flex items-center gap-5 code-font text-xs text-mono-subtext">
         <span className="flex items-center gap-2">
           <span
-            className={`w-2 h-2 rounded-full animate-pulse ${isLocalMode ? 'bg-white/40' : 'bg-white'
-              }`}
+            className={cn(
+              'w-2 h-2 rounded-full animate-pulse',
+              isLocalMode ? 'bg-white/40' : 'bg-white',
+            )}
           />
           {isLocalMode ? COPY.header.systemStatusLocal : COPY.header.systemStatus}
         </span>
-        <span className="text-white/20">|</span>
+        <span className="text-white/20" aria-hidden="true">|</span>
         <span>{COPY.header.engineVersion}</span>
       </div>
     </header>
   );
-}
+});
+
+export default AppHeader;

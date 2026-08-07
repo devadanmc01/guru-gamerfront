@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { COPY } from '../data/copy';
-import { prefersReducedMotion } from '../lib/motion';
+import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
+import { useGsapContext } from '../hooks/useGsapContext';
 
 interface OracleScreenProps {
   onComplete: () => void;
@@ -11,13 +12,19 @@ export default function OracleScreen({ onComplete }: OracleScreenProps) {
   const [progress, setProgress] = useState(0);
   const [displayedLines, setDisplayedLines] = useState<string[]>([]);
   const containerRef = useRef<HTMLDivElement>(null);
+  const reducedMotion = usePrefersReducedMotion();
+
+  useGsapContext(() => {
+    if (containerRef.current && !reducedMotion) {
+      gsap.fromTo(
+        containerRef.current,
+        { opacity: 0, scale: 0.96 },
+        { opacity: 1, scale: 1, duration: 0.5, ease: 'power2.out' },
+      );
+    }
+  }, containerRef);
 
   useEffect(() => {
-    // Fade in
-    if (containerRef.current && !prefersReducedMotion()) {
-      gsap.fromTo(containerRef.current, { opacity: 0, scale: 0.96 }, { opacity: 1, scale: 1, duration: 0.5, ease: 'power2.out' });
-    }
-
     const logLines = COPY.oracle.logLines;
     const totalDuration = 2800; // ms
     const steps = logLines.length;
@@ -28,7 +35,7 @@ export default function OracleScreen({ onComplete }: OracleScreenProps) {
       currentStep++;
       const pct = Math.round((currentStep / steps) * 100);
       setProgress(pct);
-      setDisplayedLines((prev) => [...prev, logLines[currentStep - 1]]);
+      setDisplayedLines((prev) => [...prev, logLines[currentStep - 1]!]);
 
       if (currentStep >= steps) {
         clearInterval(timer);
@@ -43,10 +50,14 @@ export default function OracleScreen({ onComplete }: OracleScreenProps) {
     <div
       ref={containerRef}
       className="w-full max-w-2xl mono-glass p-8 md:p-12 rounded-3xl border border-white/20 shadow-2xl"
+      role="status"
+      aria-live="polite"
+      aria-atomic="false"
+      aria-label={COPY.a11y.oracleLiveRegion}
     >
       {/* Header */}
       <div className="flex items-center gap-3 mb-8">
-        <div className="relative w-8 h-8">
+        <div className="relative w-8 h-8" aria-hidden="true">
           <div className="absolute inset-0 rounded-full border border-white/30 animate-spin-slow" />
           <div className="absolute inset-1 rounded-full border border-white/15" />
           <div className="absolute inset-2 rounded-full bg-white/10" />
@@ -58,10 +69,10 @@ export default function OracleScreen({ onComplete }: OracleScreenProps) {
       </div>
 
       {/* Log console */}
-      <div className="bg-black/40 rounded-xl border border-white/10 p-5 mb-6 h-48 overflow-hidden flex flex-col justify-end gap-1.5">
+      <div className="bg-black/40 rounded-xl border border-white/10 p-5 mb-6 h-48 overflow-hidden flex flex-col justify-end gap-1.5" aria-hidden="true">
         {displayedLines.map((line, i) => (
           <p
-            key={i}
+            key={line}
             className={`code-font text-xs leading-relaxed transition-all duration-300 ${
               i === displayedLines.length - 1
                 ? 'text-white'
@@ -80,9 +91,16 @@ export default function OracleScreen({ onComplete }: OracleScreenProps) {
       <div className="space-y-2">
         <div className="flex justify-between items-center code-font text-xs text-mono-subtext">
           <span>{COPY.oracle.progressLabel}</span>
-          <span className="text-white font-bold">{progress}%</span>
+          <span className="text-white font-bold" aria-live="off">{progress}%</span>
         </div>
-        <div className="h-1 bg-white/10 rounded-full overflow-hidden">
+        <div
+          className="h-1 bg-white/10 rounded-full overflow-hidden"
+          role="progressbar"
+          aria-valuenow={progress}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-label={COPY.oracle.progressLabel}
+        >
           <div
             className="h-full bg-white rounded-full transition-all duration-300 ease-out"
             style={{ width: `${progress}%` }}

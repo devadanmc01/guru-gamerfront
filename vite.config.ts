@@ -14,4 +14,20 @@ export default defineConfig({
       },
     },
   },
+  build: {
+    target: 'es2022',
+    cssCodeSplit: true,
+    sourcemap: false,
+    rollupOptions: {
+      output: {
+        manualChunks: (id) => {
+          if (id.includes('node_modules/three/')) return 'three';
+          if (id.includes('node_modules/gsap/')) return 'gsap';
+        },
+      },
+    },
+  },
+  optimizeDeps: {
+    include: ['gsap', 'three'],
+  },
 })
