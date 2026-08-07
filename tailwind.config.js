@@ -44,6 +44,7 @@ export default {
         'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
         'spin-slow': 'spin 8s linear infinite',
         'float-up': 'float-up 0.4s ease-out both',
+        'float-up-stagger': 'float-up 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) both',
         shake: 'shake 0.4s ease-in-out',
       }
     }

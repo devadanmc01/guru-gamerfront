@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+/// <reference types="vite-plugin-pwa/client" />
 
 interface ImportMetaEnv {
   /** URL base del CMS proxy de IGDB. Vacío = rutas relativas (proxy Vite). */

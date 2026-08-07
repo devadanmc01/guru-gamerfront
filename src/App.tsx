@@ -193,6 +193,7 @@ export default function App() {
       <main
         id="main-content"
         className="relative z-10 w-full min-h-screen flex flex-col justify-center items-center px-4 md:px-6 pt-24 pb-12"
+        aria-busy={state.screen === 'oracle'}
       >
         <Suspense fallback={null}>
           {state.screen === 'hero' && <HeroView onStart={handleStart} />}

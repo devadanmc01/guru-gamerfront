@@ -38,7 +38,6 @@ const GameCard = memo(function GameCard({ game, index, onOpen }: GameCardProps) 
       ref={cardRef}
       type="button"
       onClick={() => onOpen(game)}
-      data-flip-id={game.id}
       aria-label={COPY.results.openCtaAria.replace('{title}', game.title)}
       className={cn(
         'relative rounded-2xl overflow-hidden border transition-all duration-300 group text-left cursor-pointer',
@@ -185,7 +184,7 @@ export default function ResultsScreen({ games, sessionSeed, onReroll, onRestart 
   return (
     <div className="w-full max-w-4xl space-y-6" role="status" aria-live="polite" aria-atomic="false">
       {/* Header */}
-      <div ref={headerRef} className="text-center space-y-2">
+      <div ref={headerRef} className="text-center space-y-2 animate-float-up">
         <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-white/20 bg-white/5 code-font text-xs tracking-widest uppercase text-mono-subtext">
           <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" aria-hidden="true" />
           {COPY.results.badge}
@@ -202,12 +201,18 @@ export default function ResultsScreen({ games, sessionSeed, onReroll, onRestart 
       {games.length > 0 ? (
         <div ref={gridRef} className="grid md:grid-cols-2 gap-4">
           {games.map((game, i) => (
-            <GameCard
+            <div
               key={game.id}
-              game={game}
-              index={i}
-              onOpen={handleOpen}
-            />
+              data-flip-id={game.id}
+              className="animate-float-up-stagger"
+              style={{ animationDelay: `${i * 0.08}s` }}
+            >
+              <GameCard
+                game={game}
+                index={i}
+                onOpen={handleOpen}
+              />
+            </div>
           ))}
         </div>
       ) : (

@@ -52,6 +52,13 @@ describe('<App />', () => {
     expect(screen.getByRole('main')).toHaveAttribute('id', 'main-content');
   });
 
+  it('aria-busy=false en la pantalla de quiz', async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: /iniciar consulta/i }));
+    await screen.findByText('¿En qué plataforma juegas?');
+    expect(screen.getByRole('main')).toHaveAttribute('aria-busy', 'false');
+  });
+
   it('el botón start transiciona al quiz con el primer paso', async () => {
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: /iniciar consulta/i }));
