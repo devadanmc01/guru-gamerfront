@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import gsap from 'gsap';
 import type { ScoredGame } from '../engine/recommender';
 import { COPY } from '../data/copy';
@@ -83,7 +84,7 @@ export default function GameDetailModal({
         if (e.shiftKey && (active === first || !panelRef.current.contains(active))) {
           e.preventDefault();
           last.focus();
-        } else if (!e.shiftKey && active === last) {
+        } else if (!e.shiftKey && (active === last || !panelRef.current.contains(active))) {
           e.preventDefault();
           first.focus();
         }
@@ -110,16 +111,14 @@ export default function GameDetailModal({
 
   const ctaLabel = game.source === 'igdb' ? COPY.results.detail.ctaIgdb : COPY.results.detail.ctaSteam;
 
-  return (
+  // Portal a <body>: dentro de <main> (z-10) el header fijo (z-50) lo taparía.
+  return createPortal(
     <div
       role="presentation"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
-      onClick={onClose}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onClose();
-        }
+      className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
+      onClick={(e) => {
+        // Solo el fondo cierra; los clics que burbujean desde el panel no.
+        if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
@@ -273,6 +272,7 @@ export default function GameDetailModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

@@ -9,6 +9,7 @@ import {
   type ScoredGame,
 } from './recommender';
 import type { IgdbGame } from './igdb';
+import { PLATFORM_TO_LOCAL_KEYWORDS } from './taxonomy';
 import type { Game } from '../data/games';
 
 // ──── Fixtures ───────────────────────────────────────────────────────────────
@@ -360,7 +361,7 @@ describe('getRecommendations', () => {
     expect(result.source).toBe('local');
   });
 
-  it('la plataforma puntúa en local: un exclusivo de Switch sube al top con Nintendo', async () => {
+  it('la plataforma elegida cambia el top local', async () => {
     vi.mocked(fetch).mockRejectedValue(new Error('offline'));
 
     const nintendoResult = await getRecommendations({ ...answers, platform: 'nintendo' });
@@ -372,12 +373,23 @@ describe('getRecommendations', () => {
     expect(mobileTop3).not.toContain('doom-eternal'); // no disponible en móvil
   });
 
-  it('el fallback local devuelve resultados aunque la plataforma no tenga juegos (Móvil)', async () => {
-    vi.mocked(fetch).mockRejectedValue(new Error('offline'));
+  it.each(['pc', 'playstation', 'xbox', 'nintendo', 'mobile'] as const)(
+    'el fallback local solo recomienda juegos disponibles en %s (top 3 + comodín)',
+    async (platform) => {
+      vi.mocked(fetch).mockRejectedValue(new Error('offline'));
+      const keywords = PLATFORM_TO_LOCAL_KEYWORDS[platform];
 
-    const result = await getRecommendations({ ...answers, platform: 'mobile' });
-
-    expect(result.source).toBe('local');
-    expect(result.games.length).toBeGreaterThan(0);
-  });
+      for (const rhythm of ['narrative', 'action', 'openworld', 'strategy'] as const) {
+        const result = await getRecommendations({ ...answers, platform, rhythm });
+        expect(result.source).toBe('local');
+        expect(result.games).toHaveLength(4);
+        for (const game of result.games) {
+          expect(
+            game.platforms.some((p) => keywords.some((k) => p.includes(k))),
+            `${game.title} no está en ${platform}`,
+          ).toBe(true);
+        }
+      }
+    },
+  );
 });

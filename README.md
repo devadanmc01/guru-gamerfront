@@ -19,7 +19,7 @@ Fallback local (src/data/games.ts) ◄── solo si error / timeout (8s) / 0 re
 ```
 
 - **Fuente principal:** [IGDB](https://www.igdb.com) a través del CMS hermano [`guru-gamer-cms`](../guru-gamer-cms) (Payload CMS + Next.js), que expone un proxy genérico APICALYPSE en `POST /api/igdb/query`. El frontend construye la consulta a partir de las respuestas del quiz (plataforma + géneros/temas + rating mínimo) y puntúa los resultados con el motor vectorial.
-- **Fallback:** base de datos local de ~36 juegos curados (`src/data/games.ts`), solo cuando el backend no está disponible.
+- **Fallback:** base de datos local de 40 juegos curados (`src/data/games.ts`), solo cuando el backend no está disponible.
 
 ### Motor de recomendación
 
@@ -31,7 +31,7 @@ Fallback local (src/data/games.ts) ◄── solo si error / timeout (8s) / 0 re
 | Tiempo (exacto 20 / bracket adyacente 8) | 20 |
 | Mood | 15 |
 | Dificultad (exacta 15 / "any" 8) | 15 |
-| Plataforma elegida (en local puntúa; en IGDB filtra la query) | 15 |
+| Plataforma elegida (además filtra los candidatos, en IGDB y en local) | 15 |
 
 **Selección final:**
 

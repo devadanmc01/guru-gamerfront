@@ -1,4 +1,4 @@
-import { createContext, use, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { createContext, use, useEffect, useEffectEvent, useMemo, useRef, type ReactNode } from 'react';
 import gsap from 'gsap';
 import { COPY } from '../data/copy';
 import { EASE } from '../lib/motion';
@@ -80,6 +80,9 @@ export function QuizProvider({ step, total, selectedId, onSelect, onNext, onBack
   return <QuizContext value={value}>{children}</QuizContext>;
 }
 
+/** Margen para ver la opción marcada antes de autoavanzar con 1-9. */
+const AUTO_ADVANCE_MS = 180;
+
 // ──── Sub-componentes ──────────────────────────────────────────────────────────
 
 /**
@@ -114,34 +117,49 @@ export function QuizFrame({ children }: { children: ReactNode }) {
   }, []);
 
   // Atajos de teclado: 1-9 selecciona y autoavanza, Enter confirma, 0/Backspace vuelve.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+  // Son Effect Events para leer siempre las props del último render: el
+  // autoavance es diferido y necesita ver la opción recién seleccionada.
+  const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const advance = useEffectEvent(() => actions.next());
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    // Sin autorrepetición (mantener "1" recorrería todo el quiz) ni atajos del navegador.
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    const target = e.target instanceof Element ? e.target : null;
+    if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
 
-      if (e.key >= '1' && e.key <= '9') {
-        const idx = Number.parseInt(e.key, 10) - 1;
-        const opt = config.options[idx];
-        if (opt) {
-          e.preventDefault();
-          actions.select(opt.id);
-          setTimeout(() => actions.next(), 180);
-        }
-        return;
-      }
-      if (e.key === 'Enter' && selectedId !== null) {
+    if (e.key >= '1' && e.key <= '9') {
+      const idx = Number.parseInt(e.key, 10) - 1;
+      const opt = config.options[idx];
+      if (opt) {
         e.preventDefault();
-        actions.next();
-        return;
+        actions.select(opt.id);
+        clearTimeout(advanceTimerRef.current);
+        advanceTimerRef.current = setTimeout(() => advance(), AUTO_ADVANCE_MS);
       }
-      if (e.key === '0' || e.key === 'Backspace') {
-        e.preventDefault();
-        actions.back();
-      }
+      return;
+    }
+    if (e.key === 'Enter' && selectedId !== null) {
+      // Con el foco en un control manda su acción nativa (p. ej. "Atrás"),
+      // salvo en la opción ya marcada, donde Enter confirma el paso.
+      const control = target?.closest('button, a');
+      if (control && control.getAttribute('aria-checked') !== 'true') return;
+      e.preventDefault();
+      actions.next();
+      return;
+    }
+    if (e.key === '0' || e.key === 'Backspace') {
+      e.preventDefault();
+      actions.back();
+    }
+  });
+  useEffect(() => {
+    const listener = (e: KeyboardEvent) => onKey(e);
+    document.addEventListener('keydown', listener);
+    return () => {
+      document.removeEventListener('keydown', listener);
+      clearTimeout(advanceTimerRef.current);
     };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [config, selectedId, actions]);
+  }, []);
 
   return (
     <div

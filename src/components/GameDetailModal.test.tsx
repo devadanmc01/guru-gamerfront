@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import GameDetailModal from './GameDetailModal';
 import type { ScoredGame } from '../engine/recommender';
 
@@ -136,6 +137,49 @@ describe('<GameDetailModal />', () => {
     fireEvent.keyDown(document, { key: 'ArrowRight' });
     expect(onPrev).toHaveBeenCalledTimes(1);
     expect(onNext).toHaveBeenCalledTimes(1);
+  });
+
+  it('los clics dentro del panel no cierran; "siguiente" solo navega', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    const onNext = vi.fn();
+    render(
+      <GameDetailModal game={game} totalGames={3} currentIndex={0} onClose={onClose} onNext={onNext} />,
+    );
+    await user.click(screen.getByText(game.description));
+    await user.click(screen.getByRole('button', { name: /siguiente juego/i }));
+    expect(onNext).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('Enter sobre el CTA activa el enlace y no cierra el modal', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<GameDetailModal game={game} totalGames={1} currentIndex={0} onClose={onClose} />);
+    const link = screen.getByRole('link', { name: /steam/i });
+    const onLinkClick = vi.fn((e: Event) => e.preventDefault());
+    link.addEventListener('click', onLinkClick);
+    link.focus();
+    await user.keyboard('{Enter}');
+    expect(onLinkClick).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('cierra con clic en el fondo y con el botón cerrar', async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+    render(<GameDetailModal game={game} totalGames={1} currentIndex={0} onClose={onClose} />);
+    await user.click(screen.getByRole('dialog').parentElement!);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: /cerrar detalle/i }));
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('se monta en <body>, fuera del contenedor de la app', () => {
+    const { container } = render(
+      <GameDetailModal game={game} totalGames={1} currentIndex={0} onClose={() => {}} />,
+    );
+    expect(container).not.toContainElement(screen.getByRole('dialog'));
   });
 
   it('muestra el CTA al Steam para juegos locales', () => {

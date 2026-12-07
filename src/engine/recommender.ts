@@ -97,6 +97,10 @@ export function buildTargets(answers: QuizAnswers): ScoreTargets {
   };
 }
 
+function matchesPlatform(platforms: string[], keywords: string[]): boolean {
+  return platforms.some((p) => keywords.some((k) => p.toLowerCase().includes(k.toLowerCase())));
+}
+
 /**
  * Puntuación de afinidad de 0 a 100:
  *  - Género:     35 pts (20 por la 1ª coincidencia, 15 por la 2ª)
@@ -132,12 +136,7 @@ export function computeMatchScore(profile: ScorableProfile, targets: ScoreTarget
     score += DIFF_EXACT;
   }
 
-  if (
-    targets.platformKeywords.length > 0 &&
-    profile.platforms.some((p) =>
-      targets.platformKeywords.some((k) => p.toLowerCase().includes(k.toLowerCase())),
-    )
-  ) {
+  if (matchesPlatform(profile.platforms, targets.platformKeywords)) {
     score += PLATFORM_POINTS;
   }
 
@@ -260,7 +259,14 @@ function mapIgdbGameToScored(igdbGame: IgdbGame, targets: ScoreTargets): ScoredG
 // ──── Fallback: motor local (GAMES_DB) ───────────────────────────────────────
 
 function getLocalRecommendations(targets: ScoreTargets, seed = 0): ScoredGame[] {
-  const scored: ScoredGame[] = GAMES_DB.map((game) => {
+  // Igual que la query de IGDB: la plataforma elegida filtra, no solo puntúa.
+  const { platformKeywords } = targets;
+  const candidates =
+    platformKeywords.length > 0
+      ? GAMES_DB.filter((game) => matchesPlatform(game.platforms, platformKeywords))
+      : GAMES_DB;
+
+  const scored: ScoredGame[] = candidates.map((game) => {
     const score = computeMatchScore(game, targets);
     return {
       ...game,
