@@ -19,7 +19,6 @@ vi.mock('gsap', () => ({
     matchMedia: () => ({ add: vi.fn(), revert: vi.fn() }),
   },
 }));
-vi.mock('gsap/Flip', () => ({ Flip: {} }));
 
 vi.mock('./engine/recommender', { spy: true });
 
@@ -31,7 +30,7 @@ vi.mock('./components/StarfieldCanvas', () => ({
 describe('<App />', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ data: [], translations: [] }), { status: 200 }),
+      new Response(JSON.stringify({ games: [] }), { status: 200 }),
     ));
   });
 

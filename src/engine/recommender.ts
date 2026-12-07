@@ -7,25 +7,31 @@ import {
   type Difficulty,
 } from '../data/games';
 import {
-  buildApicalypseQuery,
   estimateDifficulty,
   estimateTimeBracket,
+  IGDB_GENRE_LABELS,
   mapIgdbGenres,
   mapIgdbThemesToMoods,
   PLATFORM_TO_LOCAL_KEYWORDS,
 } from './taxonomy';
-import { queryIgdbGames, type IgdbGame } from './igdb';
+import { fetchCandidates, fetchDetails, type IgdbCandidate } from './igdb';
+import { getStoreLink, type StoreLink } from './stores';
 import { logger } from '../lib/logger';
 
 // ──── Tipos públicos ─────────────────────────────────────────────────────────
 
-export interface QuizAnswers {
-  platform?: 'playstation' | 'xbox' | 'nintendo' | 'pc' | 'mobile';
-  rhythm: 'narrative' | 'action' | 'openworld' | 'strategy';
-  time: 'quick' | 'afternoon' | 'marathon' | 'unlimited';
-  mood: 'energetic' | 'relaxed' | 'curious' | 'escapist';
-  experience: 'casual' | 'intermediate' | 'hardcore' | 'any';
-}
+/** Valores válidos de cada respuesta, en el orden de los pasos del quiz. */
+export const QUIZ_VALUES = {
+  platform: ['pc', 'playstation', 'xbox', 'nintendo', 'mobile'],
+  rhythm: ['narrative', 'action', 'openworld', 'strategy'],
+  time: ['quick', 'afternoon', 'marathon', 'unlimited'],
+  mood: ['energetic', 'relaxed', 'curious', 'escapist'],
+  experience: ['casual', 'intermediate', 'hardcore', 'any'],
+} as const;
+
+export type QuizField = keyof typeof QUIZ_VALUES;
+export type QuizAnswers = { [F in QuizField]: (typeof QUIZ_VALUES)[F][number] };
+export const QUIZ_FIELDS = Object.keys(QUIZ_VALUES) as QuizField[];
 
 export type GameSource = 'igdb' | 'local';
 
@@ -36,7 +42,16 @@ export interface ScoredGame extends Game {
   source: GameSource;
   /** Popularidad normalizada 0-10 (10 = ultra mainstream). */
   popularity: number;
+  /** Puntos obtenidos en cada factor; suman matchScore. */
+  breakdown: MatchBreakdown;
+  /** Tienda de la plataforma elegida. */
+  store: StoreLink | null;
+  /** Ficha en IGDB (solo source === 'igdb'). */
+  igdbUrl?: string;
 }
+
+export type MatchFactor = 'genre' | 'time' | 'mood' | 'difficulty' | 'platform';
+export type MatchBreakdown = Record<MatchFactor, number>;
 
 export interface RecommendationResult {
   games: ScoredGame[];
@@ -64,7 +79,7 @@ export interface ScoreTargets {
   timeTarget: TimeBracket;
   moodTarget: MoodTag;
   diffTarget: Difficulty | null;
-  /** Palabras clave de la plataforma elegida (vacío si no se eligió). */
+  platform: QuizAnswers['platform'];
   platformKeywords: string[];
 }
 
@@ -85,6 +100,15 @@ const DIFF_EXACT = 15;
 const DIFF_ANY = 8;
 const PLATFORM_POINTS = 15;
 
+/** Máximo de cada factor. */
+export const MATCH_MAX: MatchBreakdown = {
+  genre: GENRE_POINTS[0] + GENRE_POINTS[1],
+  time: TIME_EXACT,
+  mood: MOOD_POINTS,
+  difficulty: DIFF_EXACT,
+  platform: PLATFORM_POINTS,
+};
+
 const TIME_BRACKETS: TimeBracket[] = ['quick', 'afternoon', 'marathon', 'unlimited'];
 
 export function buildTargets(answers: QuizAnswers): ScoreTargets {
@@ -93,7 +117,8 @@ export function buildTargets(answers: QuizAnswers): ScoreTargets {
     timeTarget: answers.time,
     moodTarget: answers.mood,
     diffTarget: EXPERIENCE_TO_DIFF[answers.experience],
-    platformKeywords: answers.platform ? PLATFORM_TO_LOCAL_KEYWORDS[answers.platform] : [],
+    platform: answers.platform,
+    platformKeywords: PLATFORM_TO_LOCAL_KEYWORDS[answers.platform],
   };
 }
 
@@ -109,38 +134,33 @@ function matchesPlatform(platforms: string[], keywords: string[]): boolean {
  *  - Dificultad: 15 pts (8 si el usuario eligió "any" o el juego es "any")
  *  - Plataforma: 15 pts si el juego está disponible en la plataforma elegida
  */
-export function computeMatchScore(profile: ScorableProfile, targets: ScoreTargets): number {
-  let score = 0;
-
+export function computeMatchBreakdown(
+  profile: ScorableProfile,
+  targets: ScoreTargets,
+): MatchBreakdown {
   const genreMatches = profile.genres.filter((g) => targets.genreTargets.includes(g)).length;
-  for (let i = 0; i < Math.min(genreMatches, GENRE_POINTS.length); i++) {
-    score += GENRE_POINTS[i];
-  }
+  const bracketDistance = Math.abs(
+    TIME_BRACKETS.indexOf(profile.timeRequired) - TIME_BRACKETS.indexOf(targets.timeTarget),
+  );
 
-  if (profile.timeRequired === targets.timeTarget) {
-    score += TIME_EXACT;
-  } else {
-    const diff = Math.abs(
-      TIME_BRACKETS.indexOf(profile.timeRequired) - TIME_BRACKETS.indexOf(targets.timeTarget),
-    );
-    if (diff === 1) score += TIME_ADJACENT;
-  }
+  let difficulty = 0;
+  if (targets.diffTarget === null || profile.difficulty === 'any') difficulty = DIFF_ANY;
+  else if (profile.difficulty === targets.diffTarget) difficulty = DIFF_EXACT;
 
-  if (profile.mood.includes(targets.moodTarget)) {
-    score += MOOD_POINTS;
-  }
+  return {
+    genre: GENRE_POINTS.slice(0, genreMatches).reduce<number>((sum, p) => sum + p, 0),
+    time: [TIME_EXACT, TIME_ADJACENT][bracketDistance] ?? 0,
+    mood: profile.mood.includes(targets.moodTarget) ? MOOD_POINTS : 0,
+    difficulty,
+    platform: matchesPlatform(profile.platforms, targets.platformKeywords) ? PLATFORM_POINTS : 0,
+  };
+}
 
-  if (targets.diffTarget === null || profile.difficulty === 'any') {
-    score += DIFF_ANY;
-  } else if (profile.difficulty === targets.diffTarget) {
-    score += DIFF_EXACT;
-  }
+const sumBreakdown = (b: MatchBreakdown): number =>
+  b.genre + b.time + b.mood + b.difficulty + b.platform;
 
-  if (matchesPlatform(profile.platforms, targets.platformKeywords)) {
-    score += PLATFORM_POINTS;
-  }
-
-  return score;
+export function computeMatchScore(profile: ScorableProfile, targets: ScoreTargets): number {
+  return sumBreakdown(computeMatchBreakdown(profile, targets));
 }
 
 // ──── Popularidad: normalización y bonus "joya oculta" ───────────────────────
@@ -206,81 +226,130 @@ export function pickRecommendations(scored: ScoredGame[], seed = 0): ScoredGame[
   return [...top3, { ...mostMainstream, isWildcard: true }];
 }
 
+// ──── Exclusiones: juegos ya mostrados u ocultados ───────────────────────────
+
+/** Identifica un juego por título, para que valga igual en IGDB y en local. */
+export const gameKey = (title: string): string =>
+  title
+    .normalize('NFD')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, '');
+
+export interface RecommendationOptions {
+  seed?: number;
+  /** IDs ya mostrados en esta sesión: se evitan mientras queden alternativas. */
+  seenIds?: readonly string[];
+  /** Claves (gameKey) que el usuario ha ocultado: nunca se recomiendan. */
+  hiddenKeys?: ReadonlySet<string>;
+}
+
+const ROUND_SIZE = 4;
+
+function recommend(scored: ScoredGame[], options: RecommendationOptions): ScoredGame[] {
+  const { seed = 0, seenIds = [], hiddenKeys } = options;
+  const visible = scored.filter((g) => !hiddenKeys?.has(gameKey(g.title)));
+  const fresh = visible.filter((g) => !seenIds.includes(g.id));
+  return pickRecommendations(fresh.length >= ROUND_SIZE ? fresh : visible, seed);
+}
+
 // ──── Camino principal: IGDB a través del CMS ────────────────────────────────
 
-function mapIgdbGameToScored(igdbGame: IgdbGame, targets: ScoreTargets): ScoredGame {
-  const genreIds = igdbGame.genres?.map((g) => g.id) ?? [];
-  const themeIds = igdbGame.themes?.map((t) => t.id) ?? [];
-  const platformNames = (igdbGame.platforms ?? []).map((p) => p.name);
+const DEFAULT_DESCRIPTION = 'Un título recomendado especialmente para tu perfil.';
 
+function scoreIgdbGame(game: IgdbCandidate, targets: ScoreTargets): ScoredGame {
   const profile: ScorableProfile = {
-    genres: mapIgdbGenres(genreIds),
-    timeRequired: estimateTimeBracket(genreIds),
-    mood: mapIgdbThemesToMoods(themeIds),
-    difficulty: estimateDifficulty(genreIds),
-    platforms: platformNames,
+    genres: mapIgdbGenres(game.genres, game.themes),
+    timeRequired: estimateTimeBracket(game.genres, game.hours),
+    mood: mapIgdbThemesToMoods(game.themes),
+    difficulty: estimateDifficulty(game.genres),
+    platforms: game.platforms,
   };
-
-  const score = computeMatchScore(profile, targets);
+  const breakdown = computeMatchBreakdown(profile, targets);
+  const score = sumBreakdown(breakdown);
 
   let coverGradient = 'linear-gradient(135deg, #0d1117 0%, #161b22 100%)';
-  if (igdbGame.cover?.image_id) {
-    const imageUrl = `https://images.igdb.com/igdb/image/upload/t_cover_big/${igdbGame.cover.image_id}.jpg`;
+  if (game.cover) {
+    const imageUrl = `https://images.igdb.com/igdb/image/upload/t_cover_big/${game.cover}.jpg`;
     coverGradient = `linear-gradient(to bottom, rgba(10,12,16,0.3), rgba(10,12,16,0.9)), url(${imageUrl}) center/cover no-repeat`;
   }
 
   return {
-    id: String(igdbGame.id),
-    title: igdbGame.name ?? 'Juego sin nombre',
-    developer: 'IGDB',
-    year: igdbGame.first_release_date
-      ? new Date(igdbGame.first_release_date * 1000).getFullYear()
-      : new Date().getFullYear(),
-    genres: profile.genres,
-    timeRequired: profile.timeRequired,
-    mood: profile.mood,
-    difficulty: profile.difficulty,
-    description:
-      igdbGame.summary ??
-      igdbGame.storyline ??
-      'Un título recomendado especialmente para tu perfil.',
-    tags: (igdbGame.genres ?? []).slice(0, 3).map((g) => g.name),
-    platforms: platformNames.slice(0, 4),
-    steamUrl: `https://www.igdb.com/games/${igdbGame.slug}`,
+    ...profile,
+    id: String(game.id),
+    title: game.name,
+    developer: '',
+    year: game.year,
+    description: DEFAULT_DESCRIPTION,
+    tags: game.genres.flatMap((id) => IGDB_GENRE_LABELS[id] ?? []).slice(0, 3),
     coverGradient,
     matchScore: score,
     matchPercent: score,
+    breakdown,
     isWildcard: false,
     source: 'igdb',
-    popularity: normalizeIgdbPopularity(igdbGame.rating_count),
+    popularity: normalizeIgdbPopularity(game.votes),
+    store: null,
+    igdbUrl: `https://www.igdb.com/games/${game.slug}`,
   };
+}
+
+/** Completa los juegos elegidos. Si falla, se muestran sin sinopsis ni desarrollador. */
+async function addDetails(games: ScoredGame[], targets: ScoreTargets): Promise<ScoredGame[]> {
+  if (games.length === 0) return games;
+  const details = await fetchDetails(games.map((g) => g.id)).catch((error: unknown) => {
+    logger.warn('No se pudieron cargar los detalles.', error);
+    return [];
+  });
+  const byId = new Map(details.map((d) => [String(d.id), d]));
+
+  return games.map((game) => {
+    const detail = byId.get(game.id);
+    return {
+      ...game,
+      developer: detail?.developer ?? '',
+      description: detail?.description ?? game.description,
+      store: getStoreLink(game, targets.platform, detail?.stores),
+    };
+  });
 }
 
 // ──── Fallback: motor local (GAMES_DB) ───────────────────────────────────────
 
-function getLocalRecommendations(targets: ScoreTargets, seed = 0): ScoredGame[] {
-  // Igual que la query de IGDB: la plataforma elegida filtra, no solo puntúa.
-  const { platformKeywords } = targets;
-  const candidates =
-    platformKeywords.length > 0
-      ? GAMES_DB.filter((game) => matchesPlatform(game.platforms, platformKeywords))
-      : GAMES_DB;
-
-  const scored: ScoredGame[] = candidates.map((game) => {
-    const score = computeMatchScore(game, targets);
-    return {
-      ...game,
-      matchScore: score,
-      matchPercent: score,
-      isWildcard: false,
-      source: 'local',
-    };
-  });
-
-  return pickRecommendations(scored, seed);
+function scoreLocalGames(targets: ScoreTargets): ScoredGame[] {
+  // Igual que en IGDB: la plataforma elegida filtra, no solo puntúa.
+  return GAMES_DB.filter((game) => matchesPlatform(game.platforms, targets.platformKeywords)).map(
+    (game) => {
+      const breakdown = computeMatchBreakdown(game, targets);
+      const score = sumBreakdown(breakdown);
+      return {
+        ...game,
+        matchScore: score,
+        matchPercent: score,
+        breakdown,
+        isWildcard: false,
+        source: 'local',
+        store: getStoreLink(game, targets.platform, { pc: game.steamUrl }),
+      };
+    },
+  );
 }
 
 // ──── API pública ────────────────────────────────────────────────────────────
+
+/** Candidatos de IGDB ya puntuados; vacío si el backend falla o no hay resultados. */
+async function scoreIgdbGames(
+  answers: QuizAnswers,
+  targets: ScoreTargets,
+): Promise<ScoredGame[]> {
+  try {
+    const candidates = await fetchCandidates(answers);
+    if (candidates.length === 0) logger.warn('IGDB devolvió 0 resultados.');
+    return candidates.map((game) => scoreIgdbGame(game, targets));
+  } catch (error) {
+    logger.warn('Backend IGDB no disponible.', error);
+    return [];
+  }
+}
 
 /**
  * Obtiene recomendaciones usando IGDB (vía CMS) como fuente principal.
@@ -289,23 +358,43 @@ function getLocalRecommendations(targets: ScoreTargets, seed = 0): ScoredGame[] 
  */
 export async function getRecommendations(
   answers: QuizAnswers,
-  seed = 0,
+  options: RecommendationOptions = {},
 ): Promise<RecommendationResult> {
   const targets = buildTargets(answers);
+  const scored = await scoreIgdbGames(answers, targets);
 
-  try {
-    const query = buildApicalypseQuery(answers);
-    const igdbGames = await queryIgdbGames(query);
-
-    if (igdbGames.length > 0) {
-      const scored = igdbGames.map((game) => mapIgdbGameToScored(game, targets));
-      return { games: pickRecommendations(scored, seed), source: 'igdb' };
-    }
-
-    logger.warn('IGDB devolvió 0 resultados. Usando motor local.');
-  } catch (error) {
-    logger.warn('Backend IGDB no disponible. Usando motor local.', error);
+  if (scored.length > 0) {
+    return { games: await addDetails(recommend(scored, options), targets), source: 'igdb' };
   }
+  return { games: recommend(scoreLocalGames(targets), options), source: 'local' };
+}
 
-  return { games: getLocalRecommendations(targets, seed), source: 'local' };
+export interface SharedSelection {
+  answers: QuizAnswers;
+  ids: string[];
+  wildcardId: string | null;
+}
+
+/**
+ * Reconstruye los juegos exactos de un enlace compartido. Si alguno ya no
+ * está disponible, recomienda desde cero con las mismas respuestas.
+ */
+export async function getSharedRecommendations(
+  shared: SharedSelection,
+  options: RecommendationOptions = {},
+): Promise<RecommendationResult> {
+  const { answers, ids, wildcardId } = shared;
+  const targets = buildTargets(answers);
+  const isIgdb = ids.every((id) => /^[0-9]+$/.test(id));
+  const pool = isIgdb ? await scoreIgdbGames(answers, targets) : scoreLocalGames(targets);
+
+  const games = ids.flatMap((id) => {
+    const game = pool.find((g) => g.id === id);
+    return game ? [{ ...game, isWildcard: id === wildcardId }] : [];
+  });
+  if (games.length === 0 || games.length < ids.length) return getRecommendations(answers, options);
+
+  return isIgdb
+    ? { games: await addDetails(games, targets), source: 'igdb' }
+    : { games, source: 'local' };
 }

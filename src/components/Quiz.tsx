@@ -1,7 +1,16 @@
-import { createContext, use, useEffect, useEffectEvent, useMemo, useRef, type ReactNode } from 'react';
+import {
+  createContext,
+  use,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from 'react';
 import gsap from 'gsap';
 import { COPY } from '../data/copy';
-import { EASE } from '../lib/motion';
+import { EASE, usePrefersReducedMotion } from '../lib/motion';
 import ProgressBar from './ProgressBar';
 import { QUIZ_STEPS, type QuizStepConfig, type QuizOptionConfig } from './Quiz.steps';
 
@@ -92,29 +101,27 @@ const AUTO_ADVANCE_MS = 180;
  */
 export function QuizFrame({ children }: { children: ReactNode }) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const optionsRef = useRef<HTMLDivElement>(null);
+  const reducedMotion = usePrefersReducedMotion();
   const { config, selectedId, actions } = useQuiz();
 
   // Animaciones de entrada con gsap.context() (cleanup automático).
   useEffect(() => {
-    if (!containerRef.current || !optionsRef.current) return;
+    const container = containerRef.current;
+    if (!container || reducedMotion) return;
     const ctx = gsap.context(() => {
       gsap.fromTo(
-        containerRef.current,
+        container,
         { opacity: 0, y: 24, scale: 0.97 },
         { opacity: 1, y: 0, scale: 1, duration: 0.55, ease: EASE.enter },
       );
-      const cards = optionsRef.current?.children;
-      if (cards && cards.length > 0) {
-        gsap.fromTo(
-          Array.from(cards),
-          { opacity: 0, y: 20 },
-          { opacity: 1, y: 0, duration: 0.4, stagger: 0.08, ease: EASE.enter, delay: 0.15 },
-        );
-      }
+      gsap.fromTo(
+        container.querySelectorAll('[role="radio"]'),
+        { opacity: 0 },
+        { opacity: 1, duration: 0.4, stagger: 0.08, ease: EASE.enter, delay: 0.15 },
+      );
     }, containerRef);
     return () => ctx.revert();
-  }, []);
+  }, [reducedMotion]);
 
   // Atajos de teclado: 1-9 selecciona y autoavanza, Enter confirma, 0/Backspace vuelve.
   // Son Effect Events para leer siempre las props del último render: el
@@ -168,7 +175,6 @@ export function QuizFrame({ children }: { children: ReactNode }) {
     >
       <div className="absolute -top-20 -right-20 w-48 h-48 bg-white/5 rounded-full blur-3xl pointer-events-none" aria-hidden="true" />
       {children}
-      <div ref={optionsRef} className="contents" />
     </div>
   );
 }
@@ -176,12 +182,24 @@ export function QuizFrame({ children }: { children: ReactNode }) {
 /** Header del step: label + pregunta. */
 export function QuizHeader() {
   const { config, currentStep } = useQuiz();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  // Cada paso remonta el Frame: sin esto el foco se pierde y los lectores de
+  // pantalla no anuncian la nueva pregunta.
+  useEffect(() => {
+    headingRef.current?.focus({ preventScroll: true });
+  }, [currentStep]);
+
   return (
     <div className="mb-7">
       <span className="code-font text-xs text-mono-subtext uppercase tracking-widest">
         {'// '}{config.label}
       </span>
-      <h2 className="text-2xl md:text-3xl font-extrabold text-white mt-1.5 leading-tight">
+      <h2
+        ref={headingRef}
+        tabIndex={-1}
+        className="text-2xl md:text-3xl font-extrabold text-white mt-1.5 leading-tight focus:outline-none"
+      >
         {config.question}
       </h2>
       <span className="sr-only">Paso {currentStep + 1}</span>
@@ -189,16 +207,37 @@ export function QuizHeader() {
   );
 }
 
-/** Grid de opciones radio. */
+const ARROW_DELTA: Record<string, number> = {
+  ArrowRight: 1,
+  ArrowDown: 1,
+  ArrowLeft: -1,
+  ArrowUp: -1,
+};
+
+/** Grid de opciones radio: un solo tab stop y flechas para moverse. */
 export function QuizOptions() {
-  const { config, selectedId, actions } = useQuiz();
+  const { config, selectedId, selectedIndex, actions } = useQuiz();
+  const groupRef = useRef<HTMLDivElement>(null);
+
+  const onArrow = (e: ReactKeyboardEvent, idx: number) => {
+    const delta = ARROW_DELTA[e.key];
+    if (delta === undefined) return;
+    e.preventDefault();
+    const count = config.options.length;
+    const next = (idx + delta + count) % count;
+    actions.select(config.options[next]!.id);
+    groupRef.current?.querySelectorAll<HTMLElement>('[role="radio"]')[next]?.focus();
+  };
+
   return (
-    <div className="grid md:grid-cols-2 gap-3 mb-8" role="radiogroup" aria-label={config.question}>
+    <div ref={groupRef} className="grid md:grid-cols-2 gap-3 mb-8" role="radiogroup" aria-label={config.question}>
       {config.options.map((opt, idx) => (
         <button
           key={opt.id}
           id={`option-${opt.id}`}
           onClick={() => actions.select(opt.id)}
+          onKeyDown={(e) => onArrow(e, idx)}
+          tabIndex={idx === Math.max(selectedIndex, 0) ? 0 : -1}
           className={`quiz-option ${selectedId === opt.id ? 'selected' : ''}`}
           role="radio"
           aria-checked={selectedId === opt.id}
@@ -223,16 +262,13 @@ export function QuizOptions() {
 
 /** Footer: hint de atajos + botones de navegación. */
 export function QuizControls() {
-  const { selectedId, actions, meta, totalSteps } = useQuiz();
+  const { config, selectedId, actions, meta, totalSteps } = useQuiz();
   return (
     <div className="flex items-center justify-between gap-4 flex-wrap">
       <p className="code-font text-[10px] text-mono-subtext uppercase tracking-widest">
-        {COPY.quizControls.shortcutHint}
+        {COPY.quizControls.shortcutHint.replace('{count}', String(config.options.length))}
       </p>
       <div className="flex items-center gap-3">
-        <span className="code-font text-[10px] text-mono-subtext uppercase tracking-widest">
-          {COPY.quizControls.backButton}
-        </span>
         <button
           onClick={actions.next}
           disabled={!selectedId}

@@ -8,7 +8,6 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'logo/ggsiueta.png', 'logo/favicon.png', 'og-image.png'],
       manifest: {
         name: 'GuruGamer — Recomendador de Videojuegos',
         short_name: 'GuruGamer',
@@ -37,7 +36,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
+        globPatterns: ['**/*.{js,css,html,webp,webmanifest}', 'logo/favicon.png'],
         // Nunca cachear la API ni las queries IGDB.
         navigateFallbackDenylist: [/^\/api\//],
         // Cache-first para assets estáticos (immutable).
@@ -82,7 +81,6 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: (id) => {
-          if (id.includes('node_modules/three/')) return 'three';
           if (id.includes('node_modules/gsap/')) return 'gsap';
           if (id.includes('node_modules/react/')) return 'react';
         },

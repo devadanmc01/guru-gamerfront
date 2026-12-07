@@ -1,6 +1,6 @@
 # GuruGamer 🎮
 
-**Encuentra tu próximo juego ideal.** Plataforma web interactiva que recomienda videojuegos según tu estado de ánimo, tiempo disponible, plataforma y preferencias mecánicas, con una estética *cyber-minimalista monocromática* (dark glassmorphism + starfield 3D).
+**Encuentra tu próximo juego ideal.** Plataforma web interactiva que recomienda videojuegos según tu estado de ánimo, tiempo disponible, plataforma y preferencias mecánicas, con una estética *cyber-minimalista monocromática* (dark glassmorphism + starfield en canvas).
 
 ## Arquitectura
 
@@ -8,17 +8,19 @@
 Quiz (5 pasos)
    │
    ▼
-Constructor de query APICALYPSE ──► POST /api/igdb/query (guru-gamer-cms → IGDB)
-   │                                      │
-   │                              Mapeo taxonomía IGDB → interna
-   │                              Scoring vectorial (ver tabla abajo)
+GET /api/recommendations?platform&rhythm ──► guru-gamer-cms → IGDB (caché 24 h)
+   │                                              │
+   │                              Hasta 500 candidatos (fichas mínimas)
+   │                              Scoring vectorial en el cliente (ver tabla abajo)
    │                              Top 3 = joyas ocultas · Comodín = mainstream
-   │                                      │
-   ▼                                      ▼
+   │                                              │
+   │                              GET /api/recommendations/details?ids
+   │                              (sinopsis en español, desarrollador y tiendas)
+   ▼                                              ▼
 Fallback local (src/data/games.ts) ◄── solo si error / timeout (8s) / 0 resultados
 ```
 
-- **Fuente principal:** [IGDB](https://www.igdb.com) a través del CMS hermano [`guru-gamer-cms`](../guru-gamer-cms) (Payload CMS + Next.js), que expone un proxy genérico APICALYPSE en `POST /api/igdb/query`. El frontend construye la consulta a partir de las respuestas del quiz (plataforma + géneros/temas + rating mínimo) y puntúa los resultados con el motor vectorial.
+- **Fuente principal:** [IGDB](https://www.igdb.com) a través del CMS hermano [`guru-gamer-cms`](../guru-gamer-cms) (Payload CMS + Next.js). El CMS solo acepta las opciones del quiz y hasta 4 IDs de juego; nunca consultas libres.
 - **Fallback:** base de datos local de 40 juegos curados (`src/data/games.ts`), solo cuando el backend no está disponible.
 
 ### Motor de recomendación
@@ -41,7 +43,7 @@ Fallback local (src/data/games.ts) ◄── solo si error / timeout (8s) / 0 re
 
 ## Stack
 
-React 19 · Vite 8 · TypeScript · Tailwind CSS 3 · Three.js (starfield) · GSAP (animaciones) · Lucide (iconos) · Vitest (tests) · Oxlint
+React 19 · Vite 8 · TypeScript · Tailwind CSS 3 · GSAP (animaciones) · Lucide (iconos) · Vitest (tests) · Oxlint
 
 ## Puesta en marcha
 
@@ -84,10 +86,12 @@ src/
 │   ├── games.ts       # BD local de fallback + tipos del dominio
 │   └── copy.ts        # Todos los textos de la aplicación
 ├── engine/
-│   ├── igdb.ts        # Cliente HTTP del proxy IGDB (tipado, timeout 8s)
-│   ├── taxonomy.ts    # Mapeos quiz ↔ IGDB (IDs de plataformas/géneros/temas) + query builder
-│   └── recommender.ts # Motor de scoring vectorial + selección top 3 + comodín
-└── lib/motion.ts      # Helper prefers-reduced-motion
+│   ├── igdb.ts        # Cliente HTTP del CMS (candidatos y detalles)
+│   ├── taxonomy.ts    # Mapeos IGDB → géneros, moods, tiempo y dificultad
+│   ├── stores.ts      # Enlace a la tienda de la plataforma elegida
+│   └── recommender.ts # Motor de scoring + selección top 3 + comodín
+├── hooks/             # Prefetch, juegos ocultos (localStorage), animaciones
+└── lib/               # Enlaces compartidos, motion, logger
 ```
 
 ## Tests
@@ -96,4 +100,4 @@ src/
 npm run test
 ```
 
-Cubre: query builder APICALYPSE, mapeos de taxonomía, motor de scoring, selección top 3 + comodín, y el flujo IGDB → fallback local (fetch mockeado).
+Cubre: mapeos de taxonomía, motor de scoring, selección top 3 + comodín, exclusiones, enlaces compartidos, tiendas, teclado del quiz y el flujo IGDB → fallback local (fetch mockeado).

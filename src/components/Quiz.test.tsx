@@ -19,7 +19,6 @@ vi.mock('gsap', () => {
     },
   };
 });
-vi.mock('gsap/Flip', () => ({ Flip: {} }));
 
 function renderQuiz(
   step = 0,
@@ -107,6 +106,12 @@ describe('<Quiz />', () => {
     expect(screen.getByRole('button', { name: /analizar/i })).toBeInTheDocument();
   });
 
+  it('el foco va a la pregunta y "Atrás" queda fuera del progressbar', () => {
+    renderQuiz(1);
+    expect(screen.getByRole('heading', { level: 2 })).toHaveFocus();
+    expect(screen.getByRole('progressbar').querySelector('button')).toBeNull();
+  });
+
   it('la ProgressBar expone role=progressbar con aria-valuetext', () => {
     renderQuiz(2, null, vi.fn(), vi.fn(), vi.fn());
     const bar = screen.getByRole('progressbar');
@@ -177,6 +182,17 @@ describe('<Quiz />', () => {
       expect(onSelect).not.toHaveBeenCalled();
     });
 
+    it('las flechas mueven la selección y el foco, dando la vuelta', async () => {
+      const onSelect = vi.fn();
+      renderQuiz(0, 'pc', onSelect);
+      const radios = screen.getAllByRole('radio');
+      expect(radios.map((r) => r.tabIndex)).toEqual([0, -1, -1, -1, -1]);
+      radios[0]!.focus();
+      await userEvent.keyboard('{ArrowLeft}');
+      expect(onSelect).toHaveBeenCalledWith('mobile');
+      expect(radios[4]).toHaveFocus();
+    });
+
     it('tecla 0 llama a onBack', () => {
       const onBack = vi.fn();
       renderQuiz(0, null, vi.fn(), vi.fn(), onBack);
@@ -186,7 +202,7 @@ describe('<Quiz />', () => {
 
     it('muestra el hint de atajos en el footer', () => {
       renderQuiz();
-      expect(screen.getByText(/1-4.*seleccionar/)).toBeInTheDocument();
+      expect(screen.getByText(/1-5.*seleccionar/)).toBeInTheDocument();
     });
   });
 });

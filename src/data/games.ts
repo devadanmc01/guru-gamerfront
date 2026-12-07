@@ -2,7 +2,7 @@ export interface Game {
   id: string;
   title: string;
   developer: string;
-  year: number;
+  year?: number;
   genres: GameGenre[];
   timeRequired: TimeBracket;
   mood: MoodTag[];

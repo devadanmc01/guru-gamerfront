@@ -12,21 +12,10 @@ import type { QuizAnswers } from './recommender';
 // - Temas: 1 Action, 17 Fantasy, 18 Sci-Fi, 19 Horror, 20 Thriller, 21 Survival,
 //   22 Historical, 23 Stealth, 27 Comedy, 28 Business, 31 Drama, 33 Sandbox,
 //   35 Kids, 38 Open World, 39 Warfare, 40 Party, 41 4X, 43 Mystery, 44 Romance
-// - Plataformas: 6 PC, 48 PS4, 167 PS5, 49 Xbox One, 169 Xbox Series X|S,
-//   130 Nintendo Switch, 34 Android, 39 iOS
+// El filtrado por plataforma y ritmo vive en el CMS (src/lib/recommendations.ts).
 // ============================================================================
 
-export type PlatformKey = NonNullable<QuizAnswers['platform']>;
-
-// ──── Plataforma → IDs IGDB ─────────────────────────────────────────────────
-
-export const PLATFORM_TO_IGDB_IDS: Record<PlatformKey, number[]> = {
-  pc: [6],
-  playstation: [167, 48],
-  xbox: [169, 49],
-  nintendo: [130],
-  mobile: [39, 34],
-};
+export type PlatformKey = QuizAnswers['platform'];
 
 /** Palabras clave para filtrar la BD local (campo `platforms` de Game). */
 export const PLATFORM_TO_LOCAL_KEYWORDS: Record<PlatformKey, string[]> = {
@@ -37,23 +26,10 @@ export const PLATFORM_TO_LOCAL_KEYWORDS: Record<PlatformKey, string[]> = {
   mobile: ['iOS', 'Android', 'Mobile'],
 };
 
-// ──── Ritmo → géneros/temas IGDB (para la cláusula WHERE) ───────────────────
-
-export interface IgdbRhythmFilter {
-  genreIds: number[];
-  themeIds: number[];
-}
-
-export const RHYTHM_TO_IGDB: Record<QuizAnswers['rhythm'], IgdbRhythmFilter> = {
-  narrative: { genreIds: [31, 34, 12, 32], themeIds: [31, 43] },
-  action: { genreIds: [5, 8, 25, 4, 33], themeIds: [1] },
-  openworld: { genreIds: [31, 12], themeIds: [38, 21, 33] },
-  strategy: { genreIds: [15, 11, 16, 24, 9, 35], themeIds: [41] },
-};
-
 // ──── Género IGDB → género interno (para scoring) ────────────────────────────
 
 export const IGDB_GENRE_TO_INTERNAL: Record<number, GameGenre> = {
+  2: 'adventure',
   4: 'fighting',
   5: 'shooter',
   8: 'platformer',
@@ -74,6 +50,45 @@ export const IGDB_GENRE_TO_INTERNAL: Record<number, GameGenre> = {
   34: 'narrative',
   35: 'strategy',
   36: 'action',
+};
+
+/** Estos géneros internos no existen como género en IGDB: son temas. */
+export const IGDB_THEME_TO_GENRE: Record<number, GameGenre> = {
+  1: 'action',
+  19: 'horror',
+  21: 'survival',
+  31: 'narrative',
+  33: 'open-world',
+  38: 'open-world',
+  41: 'strategy',
+  43: 'narrative',
+};
+
+/** Nombres en español de los géneros IGDB, para las etiquetas de las tarjetas. */
+export const IGDB_GENRE_LABELS: Record<number, string> = {
+  2: 'Point-and-click',
+  4: 'Lucha',
+  5: 'Shooter',
+  7: 'Música',
+  8: 'Plataformas',
+  9: 'Puzle',
+  10: 'Carreras',
+  11: 'Estrategia en tiempo real',
+  12: 'RPG',
+  13: 'Simulación',
+  14: 'Deportes',
+  15: 'Estrategia',
+  16: 'Estrategia por turnos',
+  24: 'Táctica',
+  25: 'Hack and slash',
+  26: 'Trivia',
+  30: 'Pinball',
+  31: 'Aventura',
+  32: 'Indie',
+  33: 'Arcade',
+  34: 'Novela visual',
+  35: 'Cartas y tablero',
+  36: 'MOBA',
 };
 
 // ──── Tema IGDB → mood interno (para scoring) ────────────────────────────────
@@ -111,11 +126,12 @@ const GENRES_CASUAL = new Set([13, 7, 26, 30, 35]);
 
 // ──── Funciones de mapeo ─────────────────────────────────────────────────────
 
-/** Mapea IDs de géneros IGDB a géneros internos (sin duplicados). */
-export function mapIgdbGenres(genreIds: number[]): GameGenre[] {
-  const mapped = genreIds
-    .map((id) => IGDB_GENRE_TO_INTERNAL[id])
-    .filter((g): g is GameGenre => g !== undefined);
+/** Mapea IDs de géneros y temas IGDB a géneros internos (sin duplicados). */
+export function mapIgdbGenres(genreIds: number[], themeIds: number[] = []): GameGenre[] {
+  const mapped = [
+    ...genreIds.map((id) => IGDB_GENRE_TO_INTERNAL[id]),
+    ...themeIds.map((id) => IGDB_THEME_TO_GENRE[id]),
+  ].filter((g): g is GameGenre => g !== undefined);
   return [...new Set(mapped)];
 }
 
@@ -127,9 +143,19 @@ export function mapIgdbThemesToMoods(themeIds: number[]): MoodTag[] {
   return [...new Set(mapped)];
 }
 
-/** Estima el bracket de tiempo según los géneros IGDB del juego. */
-export function estimateTimeBracket(genreIds: number[]): TimeBracket {
-  if (genreIds.some((id) => GENRES_QUICK.has(id))) return 'quick';
+/**
+ * Estima el bracket de tiempo. Usa la duración real de la historia si se
+ * conoce; si no, la deduce de los géneros IGDB. Arcade, música, trivia y
+ * pinball son de partida corta salvo que la duración diga lo contrario.
+ */
+export function estimateTimeBracket(genreIds: number[], hours?: number): TimeBracket {
+  const isPickUpAndPlay = genreIds.some((id) => GENRES_QUICK.has(id));
+  if (hours !== undefined) {
+    if (hours <= 4 || (isPickUpAndPlay && hours <= 12)) return 'quick';
+    if (hours <= 12) return 'afternoon';
+    return hours <= 40 ? 'marathon' : 'unlimited';
+  }
+  if (isPickUpAndPlay) return 'quick';
   if (genreIds.some((id) => GENRES_LONG.has(id))) return 'unlimited';
   if (genreIds.some((id) => GENRES_MID.has(id))) return 'marathon';
   return 'afternoon';
@@ -140,63 +166,4 @@ export function estimateDifficulty(genreIds: number[]): Difficulty {
   if (genreIds.some((id) => GENRES_HARDCORE.has(id))) return 'hardcore';
   if (genreIds.some((id) => GENRES_CASUAL.has(id))) return 'casual';
   return 'intermediate';
-}
-
-// ──── Constructor de consultas APICALYPSE ────────────────────────────────────
-
-const IGDB_FIELDS = [
-  'name',
-  'slug',
-  'summary',
-  'storyline',
-  'rating',
-  'total_rating',
-  'rating_count',
-  'first_release_date',
-  'cover.image_id',
-  'platforms.id',
-  'platforms.name',
-  'genres.id',
-  'genres.name',
-  'themes.id',
-  'themes.name',
-].join(', ');
-
-const MIN_RATING = 60;
-const MIN_RATING_COUNT = 100;
-const RESULT_LIMIT = 24;
-
-/**
- * Construye la consulta APICALYPSE para el endpoint de juegos de IGDB
- * a partir de las respuestas del quiz.
- */
-export function buildApicalypseQuery(answers: QuizAnswers): string {
-  const conditions: string[] = [];
-
-  if (answers.platform) {
-    const ids = PLATFORM_TO_IGDB_IDS[answers.platform];
-    conditions.push(`platforms = (${ids.join(',')})`);
-  }
-
-  const rhythm = RHYTHM_TO_IGDB[answers.rhythm];
-  const genreClause = `genres = (${rhythm.genreIds.join(',')})`;
-  const rhythmClause =
-    rhythm.themeIds.length > 0
-      ? `(${genreClause} | themes = (${rhythm.themeIds.join(',')}))`
-      : genreClause;
-  conditions.push(rhythmClause);
-
-  // Filtro de calidad: solo juegos valorados, con al menos MIN_RATING_COUNT
-  // valoraciones y con carátula. El fallback local (GAMES_DB) no aplica este
-  // filtro porque la BD curada ya garantiza juegos válidos.
-  conditions.push(`rating > ${MIN_RATING}`);
-  conditions.push(`rating_count >= ${MIN_RATING_COUNT}`);
-  conditions.push('cover != null');
-
-  return [
-    `fields ${IGDB_FIELDS};`,
-    `where ${conditions.join(' & ')};`,
-    'sort total_rating desc;',
-    `limit ${RESULT_LIMIT};`,
-  ].join('\n');
 }

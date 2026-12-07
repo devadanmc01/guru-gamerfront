@@ -17,7 +17,6 @@ vi.mock('gsap', () => ({
     matchMedia: () => ({ add: vi.fn(), revert: vi.fn() }),
   },
 }));
-vi.mock('gsap/Flip', () => ({ Flip: {} }));
 
 const game: ScoredGame = {
   id: 'doom-eternal',
@@ -38,6 +37,8 @@ const game: ScoredGame = {
   matchPercent: 92,
   isWildcard: false,
   source: 'local',
+  breakdown: { genre: 35, time: 20, mood: 15, difficulty: 7, platform: 15 },
+  store: { name: 'Steam', url: 'https://store.steampowered.com/app/782330' },
 };
 
 describe('<GameDetailModal />', () => {
@@ -182,7 +183,18 @@ describe('<GameDetailModal />', () => {
     expect(container).not.toContainElement(screen.getByRole('dialog'));
   });
 
-  it('muestra el CTA al Steam para juegos locales', () => {
+  it('explica la afinidad y permite ocultar el juego', async () => {
+    const onHide = vi.fn();
+    render(
+      <GameDetailModal game={game} totalGames={1} currentIndex={0} onClose={() => {}} onHide={onHide} />,
+    );
+    expect(screen.getByText('35/35')).toBeInTheDocument();
+    expect(screen.getByText('7/15')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /ya lo jugué/i }));
+    expect(onHide).toHaveBeenCalledWith('played');
+  });
+
+  it('muestra el CTA de la tienda', () => {
     render(
       <GameDetailModal
         game={game}
@@ -192,7 +204,7 @@ describe('<GameDetailModal />', () => {
       />,
     );
     const link = screen.getByRole('link', { name: /steam/i });
-    expect(link).toHaveAttribute('href', game.steamUrl!);
+    expect(link).toHaveAttribute('href', game.store!.url);
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   });

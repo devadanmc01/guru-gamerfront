@@ -21,6 +21,8 @@ const sampleGames: ScoredGame[] = [
     matchPercent: 80,
     isWildcard: false,
     source: 'igdb',
+    breakdown: { genre: 35, time: 20, mood: 15, difficulty: 7, platform: 15 },
+    store: null,
   },
 ];
 
@@ -81,6 +83,16 @@ describe('appReducer', () => {
       expect(state.cameraZ).toBe(CAMERA_Z.hero);
     });
 
+    it('recupera la respuesta al volver, y la siguiente al avanzar de nuevo', () => {
+      const back = appReducer(
+        { ...initialState, screen: 'quiz', step: 2, answers: { platform: 'xbox', rhythm: 'action', time: 'quick' } },
+        { type: 'BACK_STEP' },
+      );
+      expect(back.selectedOption).toBe('action');
+      const forward = appReducer(back, { type: 'CONFIRM_STEP', field: 'rhythm' });
+      expect(forward.selectedOption).toBe('quick');
+    });
+
     it('desde un paso intermedio retrocede un paso', () => {
       const state = appReducer(
         { ...initialState, step: 2, selectedOption: 'energetic' },
@@ -116,6 +128,19 @@ describe('appReducer', () => {
       expect(state.sessionSeed).toBe(99);
       expect(state.source).toBe('local');
     });
+  });
+
+  it('REROLL tardío se ignora si ya no está en resultados', () => {
+    const state = appReducer(initialState, { type: 'REROLL', seed: 1, games: sampleGames, source: 'igdb' });
+    expect(state).toBe(initialState);
+  });
+
+  it('acumula los juegos mostrados y HIDE_GAME quita la tarjeta', () => {
+    const shown = appReducer(initialState, { type: 'SET_RESULTS', games: sampleGames, source: 'igdb' });
+    expect(shown.seenIds).toEqual(['1']);
+    const hidden = appReducer(shown, { type: 'HIDE_GAME', id: '1' });
+    expect(hidden.results).toEqual([]);
+    expect(hidden.seenIds).toEqual(['1']);
   });
 
   describe('RESTART', () => {

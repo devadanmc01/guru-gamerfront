@@ -1,13 +1,28 @@
-import { Suspense, lazy, useCallback, useReducer, useTransition } from 'react';
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+  useTransition,
+} from 'react';
 import StarfieldCanvas from './components/StarfieldCanvas';
 import ScanlineLayer from './components/ScanlineLayer';
 import AppHeader from './components/AppHeader';
 import { Quiz, QUIZ_STEPS } from './components/Quiz';
 import { COPY } from './data/copy';
-import { appReducer, initialState } from './state/appReducer';
+import { appReducer, initFromShared } from './state/appReducer';
 import { usePrefetchRecommendations } from './hooks/usePrefetchRecommendations';
-import { applyTranslations, translateBatch } from './engine/translate';
-import { getRecommendations, type QuizAnswers, type ScoredGame } from './engine/recommender';
+import { useHiddenGames, type HideReason } from './hooks/useHiddenGames';
+import {
+  getRecommendations,
+  getSharedRecommendations,
+  type QuizAnswers,
+  type ScoredGame,
+} from './engine/recommender';
+import { buildShareUrl, parseShareUrl } from './lib/share';
 
 const HeroView = lazy(() => import('./components/HeroView'));
 const OracleScreen = lazy(() => import('./components/OracleScreen'));
@@ -19,20 +34,25 @@ function newSeed(): number {
   return Math.floor(Math.random() * 1e9);
 }
 
-async function translateIgdbGames(games: ScoredGame[]): Promise<ScoredGame[]> {
-  const texts: string[] = [];
-  for (const g of games) {
-    texts.push(g.description);
-    texts.push(...g.tags);
-  }
-  const translations = await translateBatch(texts);
-  return applyTranslations(games, translations);
+/** Quita de la barra de direcciones un enlace compartido que ya no aplica. */
+function clearSharedUrl(): void {
+  if (window.location.search) window.history.replaceState(null, '', window.location.pathname);
 }
 
 export default function App() {
-  const [state, dispatch] = useReducer(appReducer, initialState);
+  const [shared] = useState(() => parseShareUrl(window.location.search));
+  const [state, dispatch] = useReducer(appReducer, shared, initFromShared);
   const prefetch = usePrefetchRecommendations();
+  const { hiddenKeys, hide, clear: clearHidden } = useHiddenGames();
+  const [isRerolling, setIsRerolling] = useState(false);
+  /** Invalida un reroll en vuelo si el usuario reinicia la consulta. */
+  const rerollIdRef = useRef(0);
   const [, startTransition] = useTransition();
+
+  // Enlace compartido: la app arranca en el oráculo y carga esos mismos juegos.
+  useEffect(() => {
+    if (shared) prefetch.prefetch(() => getSharedRecommendations(shared));
+  }, [shared, prefetch]);
 
   const handleStart = useCallback(() => {
     startTransition(() => {
@@ -48,36 +68,52 @@ export default function App() {
     const config = QUIZ_STEPS[state.step];
     if (!config || state.selectedOption === null) return;
     const field = config.field;
-    // Si es el último paso, primero transiciona a 'oracle' y arranca prefetch.
+    dispatch({ type: 'CONFIRM_STEP', field });
+    // En el último paso, la carga arranca en paralelo a la animación del oráculo.
     if (state.step === QUIZ_STEPS.length - 1) {
-      dispatch({ type: 'CONFIRM_STEP', field });
-      const finalAnswers = { ...state.answers, [field]: state.selectedOption as never };
-      prefetch.prefetch(finalAnswers as QuizAnswers, state.sessionSeed || newSeed());
-    } else {
-      dispatch({ type: 'CONFIRM_STEP', field });
+      const answers = { ...state.answers, [field]: state.selectedOption } as QuizAnswers;
+      prefetch.prefetch(() => getRecommendations(answers, { seed: state.sessionSeed, hiddenKeys }));
     }
-  }, [state.step, state.selectedOption, state.answers, state.sessionSeed, prefetch]);
+  }, [state.step, state.selectedOption, state.answers, state.sessionSeed, hiddenKeys, prefetch]);
 
   const handleBack = useCallback(() => {
     dispatch({ type: 'BACK_STEP' });
   }, []);
 
   const handleOracleComplete = useCallback(async () => {
-    const finalAnswers = state.answers as QuizAnswers;
-    const seed = state.sessionSeed || newSeed();
-    const result = await prefetch.resolve(finalAnswers, seed);
-    const games = result.source === 'igdb' ? await translateIgdbGames(result.games) : result.games;
-    dispatch({ type: 'SET_RESULTS', games, source: result.source });
-  }, [state.answers, state.sessionSeed, prefetch]);
+    const { games, source } = await prefetch.resolve(() =>
+      getRecommendations(state.answers as QuizAnswers, { seed: state.sessionSeed, hiddenKeys }),
+    );
+    dispatch({ type: 'SET_RESULTS', games, source });
+  }, [state.answers, state.sessionSeed, hiddenKeys, prefetch]);
 
   const handleReroll = useCallback(async () => {
+    const id = ++rerollIdRef.current;
     const seed = newSeed();
-    const result = await getRecommendations(state.answers as QuizAnswers, seed);
-    const games = result.source === 'igdb' ? await translateIgdbGames(result.games) : result.games;
-    dispatch({ type: 'REROLL', seed, games, source: result.source });
-  }, [state.answers]);
+    setIsRerolling(true);
+    const { games, source } = await getRecommendations(state.answers as QuizAnswers, {
+      seed,
+      seenIds: state.seenIds,
+      hiddenKeys,
+    });
+    if (id !== rerollIdRef.current) return;
+    setIsRerolling(false);
+    clearSharedUrl();
+    dispatch({ type: 'REROLL', seed, games, source });
+  }, [state.answers, state.seenIds, hiddenKeys]);
+
+  const handleHide = useCallback(
+    (game: ScoredGame, reason: HideReason) => {
+      hide(game.title, reason);
+      dispatch({ type: 'HIDE_GAME', id: game.id });
+    },
+    [hide],
+  );
 
   const handleRestart = useCallback(() => {
+    rerollIdRef.current++;
+    setIsRerolling(false);
+    clearSharedUrl();
     prefetch.reset();
     startTransition(() => {
       dispatch({ type: 'RESTART' });
@@ -128,7 +164,15 @@ export default function App() {
           {state.screen === 'results' && (
             <ResultsScreen
               games={state.results}
-              sessionSeed={state.sessionSeed}
+              shareUrl={buildShareUrl(
+                window.location.href,
+                state.answers as QuizAnswers,
+                state.results,
+              )}
+              isRerolling={isRerolling}
+              hiddenCount={hiddenKeys.size}
+              onHide={handleHide}
+              onClearHidden={clearHidden}
               onReroll={handleReroll}
               onRestart={handleRestart}
             />
