@@ -1,4 +1,9 @@
-import type { GameSource, QuizAnswers, ScoredGame } from '../engine/recommender';
+import {
+  QUIZ_FIELDS,
+  type GameSource,
+  type QuizAnswers,
+  type ScoredGame,
+} from '../engine/recommender';
 
 export type Screen = 'hero' | 'quiz' | 'oracle' | 'results';
 
@@ -7,11 +12,13 @@ export interface AppState {
   /** 0-indexed; total = TOTAL_STEPS. */
   step: number;
   answers: Partial<QuizAnswers>;
-  /** Opción seleccionada en el paso actual (se limpia al avanzar). */
+  /** Opción seleccionada en el paso actual (se recupera al volver a un paso). */
   selectedOption: string | null;
   results: ScoredGame[];
   source: GameSource | null;
   sessionSeed: number;
+  /** IDs ya mostrados, para que cada ronda traiga juegos nuevos. */
+  seenIds: string[];
   cameraZ: number;
 }
 
@@ -20,12 +27,12 @@ export type Action =
   | { type: 'SELECT_OPTION'; optionId: string }
   | { type: 'CONFIRM_STEP'; field: keyof QuizAnswers }
   | { type: 'BACK_STEP' }
-  | { type: 'ENTER_ORACLE' }
   | { type: 'SET_RESULTS'; games: ScoredGame[]; source: GameSource }
   | { type: 'REROLL'; seed: number; games: ScoredGame[]; source: GameSource }
+  | { type: 'HIDE_GAME'; id: string }
   | { type: 'RESTART' };
 
-export const TOTAL_STEPS = 5;
+export const TOTAL_STEPS = QUIZ_FIELDS.length;
 
 export const CAMERA_Z = {
   hero: 7,
@@ -42,8 +49,23 @@ export const initialState: AppState = {
   results: [],
   source: null,
   sessionSeed: 0,
+  seenIds: [],
   cameraZ: CAMERA_Z.hero,
 };
+
+/** Estado inicial al abrir un enlace compartido: directo al oráculo. */
+export function initFromShared(shared: { answers: QuizAnswers } | null): AppState {
+  if (!shared) return initialState;
+  return { ...initialState, screen: 'oracle', cameraZ: CAMERA_Z.oracle, answers: shared.answers };
+}
+
+const answerAt = (answers: Partial<QuizAnswers>, step: number): string | null =>
+  answers[QUIZ_FIELDS[step]!] ?? null;
+
+const addSeen = (state: AppState, games: ScoredGame[]): string[] => [
+  ...state.seenIds,
+  ...games.map((g) => g.id),
+];
 
 /**
  * Reducer puro. La única acción con efectos secundarios en el caller es
@@ -74,7 +96,7 @@ export function appReducer(state: AppState, action: Action): AppState {
           ...state,
           answers: newAnswers,
           step: state.step + 1,
-          selectedOption: null,
+          selectedOption: answerAt(newAnswers, state.step + 1),
         };
       }
       return {
@@ -99,29 +121,32 @@ export function appReducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         step: state.step - 1,
-        selectedOption: null,
+        selectedOption: answerAt(state.answers, state.step - 1),
       };
     }
-
-    case 'ENTER_ORACLE':
-      return state;
 
     case 'SET_RESULTS':
       return {
         ...state,
         results: action.games,
         source: action.source,
+        seenIds: addSeen(state, action.games),
         screen: 'results',
         cameraZ: CAMERA_Z.results,
       };
 
     case 'REROLL':
+      if (state.screen !== 'results') return state;
       return {
         ...state,
         results: action.games,
         source: action.source,
         sessionSeed: action.seed,
+        seenIds: addSeen(state, action.games),
       };
+
+    case 'HIDE_GAME':
+      return { ...state, results: state.results.filter((g) => g.id !== action.id) };
 
     case 'RESTART':
       return { ...initialState };

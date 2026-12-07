@@ -13,14 +13,7 @@ export default function ProgressBar({ current, total, label, onBack }: ProgressB
   const backAria = current > 1 ? `Volver al paso ${current - 1}` : 'Volver a la pantalla inicial';
 
   return (
-    <div
-      className="w-full flex items-center justify-between mb-6"
-      role="progressbar"
-      aria-valuenow={current}
-      aria-valuemin={1}
-      aria-valuemax={total}
-      aria-valuetext={valueText}
-    >
+    <div className="w-full flex items-center justify-between mb-6">
       <button
         onClick={onBack}
         className="flex items-center gap-2 code-font text-xs text-mono-subtext transition-all duration-200 hover:text-white"
@@ -32,7 +25,15 @@ export default function ProgressBar({ current, total, label, onBack }: ProgressB
         {COPY.quizControls.backButton}
       </button>
 
-      <div className="flex items-center gap-2" aria-hidden="true">
+      <div
+        className="flex items-center gap-2"
+        role="progressbar"
+        aria-label="Progreso del cuestionario"
+        aria-valuenow={current}
+        aria-valuemin={1}
+        aria-valuemax={total}
+        aria-valuetext={valueText}
+      >
         {Array.from({ length: total }).map((_, i) => {
           const step = i + 1;
           const isActive = step === current;

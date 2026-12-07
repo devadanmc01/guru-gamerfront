@@ -1,16 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import ResultsScreen from './ResultsScreen';
 import type { ScoredGame } from '../engine/recommender';
-
-const { flipMocks } = vi.hoisted(() => {
-  return {
-    flipMocks: {
-      getState: vi.fn(() => ({ targets: [], props: 'borderColor,boxShadow' })),
-      from: vi.fn(),
-    },
-  };
-});
 
 vi.mock('gsap', () => ({
   default: {
@@ -25,7 +17,6 @@ vi.mock('gsap', () => ({
     matchMedia: () => ({ add: vi.fn(), revert: vi.fn() }),
   },
 }));
-vi.mock('gsap/Flip', () => ({ Flip: flipMocks }));
 
 function makeScoredGame(overrides: Partial<ScoredGame> = {}): ScoredGame {
   return {
@@ -48,15 +39,25 @@ function makeScoredGame(overrides: Partial<ScoredGame> = {}): ScoredGame {
     matchPercent: 92,
     isWildcard: false,
     source: 'igdb',
+    breakdown: { genre: 35, time: 20, mood: 15, difficulty: 7, platform: 15 },
+    store: null,
     ...overrides,
   };
 }
+
+const props = {
+  shareUrl: 'https://gurugamer.app/?games=1',
+  onHide: vi.fn(),
+  onClearHidden: vi.fn(),
+  onReroll: vi.fn(),
+  onRestart: vi.fn(),
+};
 
 describe('<ResultsScreen />', () => {
   it('abre el modal con el detalle del juego al hacer click en una tarjeta', () => {
     const game = makeScoredGame();
     render(
-      <ResultsScreen games={[game]} sessionSeed={1} onReroll={() => {}} onRestart={() => {}} />,
+      <ResultsScreen games={[game]} {...props} />,
     );
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -72,7 +73,7 @@ describe('<ResultsScreen />', () => {
   it('cierra el modal al pulsar Escape', () => {
     const game = makeScoredGame();
     render(
-      <ResultsScreen games={[game]} sessionSeed={1} onReroll={() => {}} onRestart={() => {}} />,
+      <ResultsScreen games={[game]} {...props} />,
     );
 
     fireEvent.click(screen.getByRole('button', { name: /Ver detalles de DOOM Eternal/i }));
@@ -85,43 +86,35 @@ describe('<ResultsScreen />', () => {
 
   it('muestra el mensaje vacío cuando no hay juegos', () => {
     render(
-      <ResultsScreen games={[]} sessionSeed={1} onReroll={() => {}} onRestart={() => {}} />,
+      <ResultsScreen games={[]} {...props} />,
     );
 
     expect(screen.getByText(/No se encontraron recomendaciones/i)).toBeInTheDocument();
   });
 
-  it('captura el estado de las cards tras montar (Flip.getState)', async () => {
-    flipMocks.getState.mockClear();
-    render(
-      <ResultsScreen games={[makeScoredGame()]} sessionSeed={1} onReroll={() => {}} onRestart={() => {}} />,
-    );
-    // Esperar al useEffect post-paint
-    await new Promise((r) => setTimeout(r, 0));
-    expect(flipMocks.getState).toHaveBeenCalled();
-    const call = flipMocks.getState.mock.calls[0];
-    expect(call).toBeDefined();
-    const targets = (call as unknown[])[0] as unknown as NodeListOf<HTMLElement>;
-    expect(targets.length).toBe(1);
+  it('ocultar un juego cierra el modal y lleva el foco a "Otra ronda"', async () => {
+    const onHide = vi.fn();
+    const game = makeScoredGame();
+    render(<ResultsScreen games={[game]} {...props} onHide={onHide} />);
+    await userEvent.click(screen.getByRole('button', { name: /Ver detalles/i }));
+    await userEvent.click(screen.getByRole('button', { name: /no me interesa/i }));
+    expect(onHide).toHaveBeenCalledWith(game, 'disliked');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /otra ronda/i })).toHaveFocus();
   });
 
-  it('usa Flip.from cuando cambia el seed (reroll)', async () => {
-    flipMocks.getState.mockClear();
-    flipMocks.from.mockClear();
-    const { rerender } = render(
-      <ResultsScreen games={[makeScoredGame()]} sessionSeed={1} onReroll={() => {}} onRestart={() => {}} />,
-    );
-    await new Promise((r) => setTimeout(r, 0));
-    expect(flipMocks.getState).toHaveBeenCalledTimes(1);
+  it('ignora clics en "Otra ronda" mientras carga', async () => {
+    const onReroll = vi.fn();
+    render(<ResultsScreen games={[makeScoredGame()]} {...props} onReroll={onReroll} isRerolling />);
+    await userEvent.click(screen.getByRole('button', { name: /buscando/i }));
+    expect(onReroll).not.toHaveBeenCalled();
+  });
 
-    rerender(
-      <ResultsScreen
-        games={[makeScoredGame({ id: 'new-game', title: 'Nuevo Juego' })]}
-        sessionSeed={2}
-        onReroll={() => {}}
-        onRestart={() => {}}
-      />,
-    );
-    expect(flipMocks.from).toHaveBeenCalled();
+  it('copia el enlace para compartir', async () => {
+    const user = userEvent.setup(); // instala un portapapeles simulado
+    render(<ResultsScreen games={[makeScoredGame()]} {...props} />);
+    await user.click(screen.getByRole('button', { name: /compartir/i }));
+    expect(await screen.findByText('Enlace copiado')).toBeInTheDocument();
+    expect(await navigator.clipboard.readText()).toBe(props.shareUrl);
   });
 });

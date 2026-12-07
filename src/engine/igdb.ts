@@ -1,73 +1,70 @@
 // ============================================================================
-// CAPA DE ACCESO A LA API IGDB (a través del CMS proxy)
+// CLIENTE DEL CMS (guru-gamer-cms), que consulta IGDB
 // ============================================================================
-// El CMS (guru-gamer-cms) expone un proxy genérico APICALYPSE:
-//   POST /api/igdb/query  { endpoint: 'games', query: '<APICALYPSE>' }
-//   → { data: IgdbGame[] }
+//   GET /api/recommendations?platform=&rhythm=  → { games: IgdbCandidate[] }
+//   GET /api/recommendations/details?ids=1,2    → { games: IgdbDetails[] }
 //
-// En desarrollo, Vite proxifica '/api' → http://localhost:3000 (ver
-// vite.config.ts), evitando problemas de CORS. En producción, definir
-// VITE_API_BASE_URL con el origen del CMS.
+// En desarrollo, Vite proxifica '/api' → http://localhost:3000. En producción,
+// definir VITE_API_BASE_URL con el origen del CMS.
 // ============================================================================
+
+import type { QuizAnswers } from './recommender';
 
 const API_BASE: string = import.meta.env.VITE_API_BASE_URL ?? '';
-const QUERY_URL = `${API_BASE}/api/igdb/query`;
-const TIMEOUT_MS = 8000;
+const CANDIDATES_TIMEOUT_MS = 8000;
+const DETAILS_TIMEOUT_MS = 6000;
 
-export interface IgdbCover {
-  id: number;
-  image_id: string;
-}
-
-export interface IgdbNamedRef {
-  id: number;
-  name: string;
-}
-
-export interface IgdbGame {
+/** Ficha mínima para puntuar. `genres` y `themes` son IDs de IGDB. */
+export interface IgdbCandidate {
   id: number;
   name: string;
   slug: string;
-  summary?: string;
-  storyline?: string;
-  rating?: number;
-  total_rating?: number;
-  rating_count?: number;
-  first_release_date?: number;
-  cover?: IgdbCover;
-  platforms?: IgdbNamedRef[];
-  genres?: IgdbNamedRef[];
-  themes?: IgdbNamedRef[];
+  year?: number;
+  cover?: string;
+  platforms: string[];
+  genres: number[];
+  themes: number[];
+  votes: number;
+  /** Duración media de la historia, en horas. */
+  hours?: number;
 }
 
-interface IgdbQueryResponse {
-  data?: IgdbGame[];
-  error?: string;
+export type StoreKey = 'pc' | 'playstation' | 'xbox' | 'nintendo' | 'android' | 'ios';
+export type StoreUrls = Partial<Record<StoreKey, string>>;
+
+export interface IgdbDetails {
+  id: number;
+  /** Sinopsis en español (o en inglés si no se pudo traducir). */
+  description?: string;
+  developer?: string;
+  stores: StoreUrls;
 }
 
-/**
- * Ejecuta una consulta APICALYPSE contra el endpoint `games` de IGDB
- * a través del proxy del CMS. Lanza error si la red o el backend fallan.
- */
-export async function queryIgdbGames(apicalypse: string): Promise<IgdbGame[]> {
+async function getGames<T>(path: string, timeoutMs: number): Promise<T[]> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS);
-
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(QUERY_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ endpoint: 'games', query: apicalypse }),
-      signal: controller.signal,
-    });
-
-    if (!response.ok) {
-      throw new Error(`IGDB query failed with status ${response.status}`);
-    }
-
-    const json = (await response.json()) as IgdbQueryResponse;
-    return Array.isArray(json.data) ? json.data : [];
+    const response = await fetch(`${API_BASE}${path}`, { signal: controller.signal });
+    if (!response.ok) throw new Error(`${path} respondió ${response.status}`);
+    const json = (await response.json()) as { games?: T[] };
+    return Array.isArray(json.games) ? json.games : [];
   } finally {
     clearTimeout(timeout);
   }
+}
+
+/** Juegos bien valorados para una plataforma y un ritmo. Lanza si el backend falla. */
+export function fetchCandidates({
+  platform,
+  rhythm,
+}: Pick<QuizAnswers, 'platform' | 'rhythm'>): Promise<IgdbCandidate[]> {
+  return getGames(
+    `/api/recommendations?${new URLSearchParams({ platform, rhythm })}`,
+    CANDIDATES_TIMEOUT_MS,
+  );
+}
+
+/** Descripción, desarrollador y tiendas de hasta 4 juegos. Lanza si el backend falla. */
+export function fetchDetails(ids: string[]): Promise<IgdbDetails[]> {
+  return getGames(`/api/recommendations/details?ids=${ids.join(',')}`, DETAILS_TIMEOUT_MS);
 }

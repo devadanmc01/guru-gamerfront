@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import App from './App';
+import { QUIZ_STEPS } from './components/Quiz';
+import * as recommender from './engine/recommender';
 
 vi.mock('gsap', () => ({
   default: {
@@ -17,7 +19,8 @@ vi.mock('gsap', () => ({
     matchMedia: () => ({ add: vi.fn(), revert: vi.fn() }),
   },
 }));
-vi.mock('gsap/Flip', () => ({ Flip: {} }));
+
+vi.mock('./engine/recommender', { spy: true });
 
 // Mock del canvas de Three para no tocar WebGL en jsdom.
 vi.mock('./components/StarfieldCanvas', () => ({
@@ -27,7 +30,7 @@ vi.mock('./components/StarfieldCanvas', () => ({
 describe('<App />', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ data: [], translations: [] }), { status: 200 }),
+      new Response(JSON.stringify({ games: [] }), { status: 200 }),
     ));
   });
 
@@ -65,5 +68,30 @@ describe('<App />', () => {
     await waitFor(() => {
       expect(screen.getByText('¿En qué plataforma juegas?')).toBeInTheDocument();
     });
+  });
+
+  it('una sola pulsación numérica avanza, y el último paso busca con la respuesta final', async () => {
+    const spy = vi.spyOn(recommender, 'getRecommendations');
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: /iniciar consulta/i }));
+
+    for (const step of QUIZ_STEPS.slice(0, -1)) {
+      await screen.findByText(step.question);
+      fireEvent.keyDown(document, { key: '1' });
+    }
+    // Último paso: cambia de opinión (clic en la 1ª, tecla para la 3ª).
+    await screen.findByText(QUIZ_STEPS.at(-1)!.question);
+    fireEvent.click(screen.getAllByRole('radio')[0]!);
+    fireEvent.keyDown(document, { key: '3' });
+
+    await waitFor(() => expect(spy).toHaveBeenCalled());
+    expect(spy.mock.calls[0]![0]).toEqual({
+      platform: 'pc',
+      rhythm: 'narrative',
+      time: 'quick',
+      mood: 'energetic',
+      experience: 'hardcore',
+    });
+    spy.mockRestore();
   });
 });

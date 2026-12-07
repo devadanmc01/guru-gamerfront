@@ -4,4 +4,4 @@ Allow: /
 # Block API proxy routes from being indexed
 Disallow: /api/
 
-Sitemap: /sitemap.xml
+Sitemap: https://guru-gamerfront.vercel.app/sitemap.xml

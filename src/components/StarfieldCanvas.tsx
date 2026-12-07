@@ -1,273 +1,151 @@
 import { useEffect, useRef } from 'react';
+import { usePrefersReducedMotion } from '../lib/motion';
 
 interface StarfieldCanvasProps {
   cameraZTarget?: number;
-  enableBloom?: boolean;
 }
-
-const prefersReducedMotion = () =>
-  typeof window !== 'undefined' &&
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-// ──── Shaders ─────────────────────────────────────────────────────────────────
-
-const VERTEX_SHADER = /* glsl */ `
-  attribute float aSeed;
-
-  uniform float uTime;
-  uniform float uPixelRatio;
-  uniform float uSize;
-
-  varying float vSeed;
-  varying float vDistance;
-
-  void main() {
-    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
-    gl_Position = projectionMatrix * mvPosition;
-
-    // Twinkle: parpadeo por estrella (cada una con su seed).
-    float twinkle = 0.55 + 0.45 * sin(uTime * 1.4 + aSeed * 6.2832);
-    // Tamaño base con jitter por seed.
-    float size = uSize * (0.5 + aSeed) * (0.7 + twinkle);
-    // Más lejos = más pequeño (perspectiva del punto).
-    gl_PointSize = size * uPixelRatio * (1.0 / -mvPosition.z);
-
-    vSeed = aSeed;
-    vDistance = -mvPosition.z;
-  }
-`;
-
-const FRAGMENT_SHADER = /* glsl */ `
-  uniform float uTime;
-  uniform float uFar;
-  uniform vec3 uColor;
-
-  varying float vSeed;
-  varying float vDistance;
-
-  void main() {
-    // Halo radial dentro del sprite del punto.
-    vec2 uv = gl_PointCoord - 0.5;
-    float dist = length(uv);
-    float alpha = smoothstep(0.5, 0.05, dist);
-
-    // Distance fade: desvanecer estrellas lejanas para profundidad.
-    float fade = 1.0 - smoothstep(uFar * 0.5, uFar, vDistance);
-    alpha *= fade;
-
-    if (alpha < 0.01) discard;
-
-    // Ligera variación de brillo por estrella.
-    float brightness = 0.7 + 0.3 * vSeed;
-    gl_FragColor = vec4(uColor * brightness, alpha);
-  }
-`;
-
-// ──── Componente ──────────────────────────────────────────────────────────────
 
 const STAR_COUNT = 900;
 const FIELD_SIZE = 40;
 const FAR = 20;
+const NEAR = 0.3;
+const STAR_SIZE = 85;
+const MAX_STAR_PX = 36;
+const SPRITE_SIZE = 64;
+const FOCAL = 1 / Math.tan((75 * Math.PI) / 360); // cámara con 75° de campo visual
+const ZOOM_MS = 1500;
 
-export default function StarfieldCanvas({ cameraZTarget = 7, enableBloom = true }: StarfieldCanvasProps) {
+const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t);
+
+const createStars = () =>
+  Array.from({ length: STAR_COUNT }, () => ({
+    x: (Math.random() - 0.5) * FIELD_SIZE,
+    y: (Math.random() - 0.5) * FIELD_SIZE,
+    z: (Math.random() - 0.5) * FIELD_SIZE,
+    seed: Math.random(),
+  }));
+
+/** Halo radial suave; se dibuja escalado para cada estrella. */
+function createSprite(): HTMLCanvasElement {
+  const sprite = document.createElement('canvas');
+  sprite.width = SPRITE_SIZE;
+  sprite.height = SPRITE_SIZE;
+  const ctx = sprite.getContext('2d');
+  if (ctx) {
+    const c = SPRITE_SIZE / 2;
+    const halo = ctx.createRadialGradient(c, c, 0, c, c, c);
+    halo.addColorStop(0, 'rgba(255,255,255,1)');
+    halo.addColorStop(0.1, 'rgba(255,255,255,1)');
+    halo.addColorStop(0.35, 'rgba(255,255,255,0.8)');
+    halo.addColorStop(0.55, 'rgba(255,255,255,0.5)');
+    halo.addColorStop(0.8, 'rgba(255,255,255,0.12)');
+    halo.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, SPRITE_SIZE, SPRITE_SIZE);
+  }
+  return sprite;
+}
+
+/**
+ * Campo de estrellas 3D proyectado en canvas 2D. Con "reducir movimiento"
+ * solo pinta un fotograma estático; con la pestaña oculta no pinta.
+ */
+export default function StarfieldCanvas({ cameraZTarget = 7 }: StarfieldCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const cameraRef = useRef<unknown>(null);
-  const zoomFrameRef = useRef<number>(0);
-  const initialZRef = useRef(cameraZTarget);
+  const cameraZRef = useRef(cameraZTarget);
+  const starsRef = useRef<ReturnType<typeof createStars> | null>(null);
+  const reducedMotion = usePrefersReducedMotion();
 
-  // Three.js se importa dinámicamente para que no infle el bundle principal.
-  // ~133KB gzipped (three) + ~36KB gzipped (gsap) se mueven fuera del
-  // initial chunk y se cargan en paralelo al primer paint.
   useEffect(() => {
-    if (!canvasRef.current) return;
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
 
-    let disposed = false;
-    let cleanup: (() => void) | null = null;
+    starsRef.current ??= createStars();
+    const stars = starsRef.current;
+    const sprite = createSprite();
+    const startZ = cameraZRef.current;
+    const startTime = performance.now();
+    let width = 0;
+    let height = 0;
+    let frame = 0;
+    const mouse = { x: 0, y: 0 };
+    const camera = { x: 0, y: 0 };
 
-    void (async () => {
-      const THREE = await import('three');
-      const { EffectComposer } = await import('three/examples/jsm/postprocessing/EffectComposer.js');
-      const { RenderPass } = await import('three/examples/jsm/postprocessing/RenderPass.js');
-      const { UnrealBloomPass } = await import('three/examples/jsm/postprocessing/UnrealBloomPass.js');
+    const draw = (now: number) => {
+      const seconds = now / 1000;
+      const cameraZ = cameraZRef.current;
+      // Rotación lenta + paralaje del ratón (la cámara siempre mira al centro).
+      const yaw = seconds * 0.024 - camera.x / cameraZ;
+      const pitch = seconds * 0.012 + camera.y / cameraZ;
+      const [cosY, sinY] = [Math.cos(yaw), Math.sin(yaw)];
+      const [cosX, sinX] = [Math.cos(pitch), Math.sin(pitch)];
+      const scale = (FOCAL * height) / 2;
 
-      if (disposed || !canvasRef.current) return;
+      ctx.clearRect(0, 0, width, height);
+      ctx.globalCompositeOperation = 'lighter';
+      for (const star of stars) {
+        const x = star.x * cosY + star.z * sinY;
+        const z1 = star.z * cosY - star.x * sinY;
+        const y = star.y * cosX - z1 * sinX;
+        const distance = cameraZ - (star.y * sinX + z1 * cosX);
+        if (distance < NEAR || distance > FAR) continue;
 
-      const reduceMotion = prefersReducedMotion();
-      const width = window.innerWidth;
-      const height = window.innerHeight;
-      const pixelRatio = Math.min(window.devicePixelRatio, 2);
-
-      const scene = new THREE.Scene();
-      const camera = new THREE.PerspectiveCamera(75, width / height, 0.1, 1000);
-      cameraRef.current = camera;
-
-      const renderer = new THREE.WebGLRenderer({
-        canvas: canvasRef.current,
-        antialias: true,
-        alpha: true,
-        powerPreference: 'high-performance',
-      });
-      renderer.setSize(width, height);
-      renderer.setPixelRatio(pixelRatio);
-      renderer.setClearColor(0x000000, 0);
-
-      // ──── Geometría con seed por estrella ─────────────────────────────────
-      const geometry = new THREE.BufferGeometry();
-      const positions = new Float32Array(STAR_COUNT * 3);
-      const seeds = new Float32Array(STAR_COUNT);
-
-      for (let i = 0; i < STAR_COUNT; i++) {
-        positions[i * 3] = (Math.random() - 0.5) * FIELD_SIZE;
-        positions[i * 3 + 1] = (Math.random() - 0.5) * FIELD_SIZE;
-        positions[i * 3 + 2] = (Math.random() - 0.5) * FIELD_SIZE;
-        seeds[i] = Math.random();
-      }
-
-      geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-      geometry.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
-
-      // ──── Material con shader custom ────────────────────────────────────────
-      const material = new THREE.ShaderMaterial({
-        vertexShader: VERTEX_SHADER,
-        fragmentShader: FRAGMENT_SHADER,
-        uniforms: {
-          uTime: { value: 0 },
-          uPixelRatio: { value: pixelRatio },
-          uSize: { value: 70 },
-          uColor: { value: new THREE.Color(0xffffff) },
-          uFar: { value: FAR },
-        },
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      });
-
-      const stars = new THREE.Points(geometry, material);
-      scene.add(stars);
-      camera.position.z = initialZRef.current;
-
-      // ──── Post-processing: bloom sutil ──────────────────────────────────────
-      let composer: InstanceType<typeof EffectComposer> | null = null;
-      let bloomPass: InstanceType<typeof UnrealBloomPass> | null = null;
-      if (enableBloom) {
-        composer = new EffectComposer(renderer);
-        composer.setSize(width, height);
-        composer.setPixelRatio(pixelRatio);
-        composer.addPass(new RenderPass(scene, camera));
-        bloomPass = new UnrealBloomPass(
-          new THREE.Vector2(width, height),
-          0.45, // strength
-          0.7, // radius
-          0.85, // threshold
+        const twinkle = 0.55 + 0.45 * Math.sin(seconds * 1.4 + star.seed * Math.PI * 2);
+        const size = Math.min(
+          (STAR_SIZE * (0.5 + star.seed) * (0.7 + twinkle)) / distance,
+          MAX_STAR_PX,
         );
-        composer.addPass(bloomPass);
+        const px = width / 2 + (x * scale) / distance;
+        const py = height / 2 - (y * scale) / distance;
+        const r = size / 2;
+        if (px < -r || px > width + r || py < -r || py > height + r) continue;
+
+        const t = Math.max(0, (distance - FAR / 2) / (FAR / 2));
+        const fade = 1 - t * t * (3 - 2 * t);
+        ctx.globalAlpha = fade * (0.7 + 0.3 * star.seed);
+        ctx.drawImage(sprite, px - r, py - r, size, size);
       }
+    };
 
-      // ──── Mouse + visibilidad ──────────────────────────────────────────────
-      let mouseX = 0;
-      let mouseY = 0;
-      const onMouseMove = (e: MouseEvent) => {
-        mouseX = (e.clientX / window.innerWidth - 0.5) * 2;
-        mouseY = (e.clientY / window.innerHeight - 0.5) * 2;
-      };
-      window.addEventListener('mousemove', onMouseMove, { passive: true });
+    const resize = () => {
+      const ratio = Math.min(window.devicePixelRatio, 2);
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = width * ratio;
+      canvas.height = height * ratio;
+      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      if (reducedMotion) draw(0);
+    };
 
-      let isVisible = !document.hidden;
-      const onVisibilityChange = () => {
-        isVisible = !document.hidden;
-      };
-      document.addEventListener('visibilitychange', onVisibilityChange);
+    if (reducedMotion) cameraZRef.current = cameraZTarget;
+    resize();
+    window.addEventListener('resize', resize, { passive: true });
+    if (reducedMotion) return () => window.removeEventListener('resize', resize);
 
-      // ──── Animation loop ────────────────────────────────────────────────────
-      const clock = new THREE.Clock();
-      let animFrame = 0;
-      const animate = () => {
-        animFrame = requestAnimationFrame(animate);
-        const elapsed = clock.getElapsedTime();
-        material.uniforms.uTime!.value = elapsed;
+    const onMouseMove = (e: MouseEvent) => {
+      mouse.x = (e.clientX / window.innerWidth - 0.5) * 2;
+      mouse.y = (e.clientY / window.innerHeight - 0.5) * 2;
+    };
+    window.addEventListener('mousemove', onMouseMove, { passive: true });
 
-        if (isVisible && !reduceMotion) {
-          stars.rotation.y += 0.0004;
-          stars.rotation.x += 0.0002;
-          camera.position.x += (mouseX * 0.3 - camera.position.x) * 0.04;
-          camera.position.y += (-mouseY * 0.3 - camera.position.y) * 0.04;
-        }
-        camera.lookAt(scene.position);
-
-        if (composer) {
-          composer.render();
-        } else {
-          renderer.render(scene, camera);
-        }
-      };
-      animate();
-
-      // ──── Resize ───────────────────────────────────────────────────────────
-      const onResize = () => {
-        const w = window.innerWidth;
-        const h = window.innerHeight;
-        const pr = Math.min(window.devicePixelRatio, 2);
-        camera.aspect = w / h;
-        camera.updateProjectionMatrix();
-        renderer.setSize(w, h);
-        renderer.setPixelRatio(pr);
-        material.uniforms.uPixelRatio!.value = pr;
-        if (composer) {
-          composer.setSize(w, h);
-          composer.setPixelRatio(pr);
-          bloomPass?.setSize(w, h);
-        }
-      };
-      window.addEventListener('resize', onResize, { passive: true });
-
-      // ──── Cleanup ──────────────────────────────────────────────────────────
-      cleanup = () => {
-        cancelAnimationFrame(animFrame);
-        cancelAnimationFrame(zoomFrameRef.current);
-        window.removeEventListener('mousemove', onMouseMove);
-        window.removeEventListener('resize', onResize);
-        document.removeEventListener('visibilitychange', onVisibilityChange);
-        geometry.dispose();
-        material.dispose();
-        bloomPass?.dispose();
-        composer?.dispose();
-        // Libera el WebGL context (importante en Safari/iOS).
-        renderer.dispose();
-        renderer.forceContextLoss();
-      };
-    })();
+    // requestAnimationFrame ya se detiene solo con la pestaña oculta.
+    const animate = (now: number) => {
+      const t = Math.min(Math.max((now - startTime) / ZOOM_MS, 0), 1);
+      cameraZRef.current = startZ + (cameraZTarget - startZ) * easeInOut(t);
+      camera.x += (mouse.x * 0.3 - camera.x) * 0.04;
+      camera.y += (-mouse.y * 0.3 - camera.y) * 0.04;
+      draw(now);
+      frame = requestAnimationFrame(animate);
+    };
+    frame = requestAnimationFrame(animate);
 
     return () => {
-      disposed = true;
-      cleanup?.();
+      cancelAnimationFrame(frame);
+      window.removeEventListener('resize', resize);
+      window.removeEventListener('mousemove', onMouseMove);
     };
-  }, [enableBloom]);
-
-  // Animate camera Z when target changes
-  useEffect(() => {
-    const cam = cameraRef.current as { position: { z: number } } | null;
-    if (!cam) return;
-
-    if (prefersReducedMotion()) {
-      cam.position.z = cameraZTarget;
-      return;
-    }
-
-    cancelAnimationFrame(zoomFrameRef.current);
-    const startZ = cam.position.z;
-    const endZ = cameraZTarget;
-    const duration = 1500;
-    const startTime = performance.now();
-    const easeInOut = (t: number) => (t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t);
-    const tick = (now: number) => {
-      const t = Math.min((now - startTime) / duration, 1);
-      cam.position.z = startZ + (endZ - startZ) * easeInOut(t);
-      if (t < 1) zoomFrameRef.current = requestAnimationFrame(tick);
-    };
-    zoomFrameRef.current = requestAnimationFrame(tick);
-
-    return () => cancelAnimationFrame(zoomFrameRef.current);
-  }, [cameraZTarget]);
+  }, [cameraZTarget, reducedMotion]);
 
   return (
     <canvas

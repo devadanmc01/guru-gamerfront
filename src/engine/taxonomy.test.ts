@@ -1,63 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
-  buildApicalypseQuery,
   estimateDifficulty,
   estimateTimeBracket,
   mapIgdbGenres,
   mapIgdbThemesToMoods,
-  PLATFORM_TO_IGDB_IDS,
 } from './taxonomy';
-import type { QuizAnswers } from './recommender';
-
-const baseAnswers: QuizAnswers = {
-  platform: 'pc',
-  rhythm: 'action',
-  time: 'quick',
-  mood: 'energetic',
-  experience: 'intermediate',
-};
-
-describe('buildApicalypseQuery', () => {
-  it('incluye el filtro de plataforma con los IDs IGDB correctos', () => {
-    const query = buildApicalypseQuery(baseAnswers);
-    expect(query).toContain('platforms = (6)');
-  });
-
-  it('incluye los géneros del ritmo elegido', () => {
-    const query = buildApicalypseQuery(baseAnswers);
-    // action → [5, 8, 25, 4, 33]
-    expect(query).toContain('genres = (5,8,25,4,33)');
-  });
-
-  it('combina géneros y temas con OR cuando el ritmo tiene temas', () => {
-    const query = buildApicalypseQuery({ ...baseAnswers, rhythm: 'openworld' });
-    expect(query).toMatch(/\(genres = \([^)]*\) \| themes = \([^)]*\)\)/);
-  });
-
-  it('aplica filtros de calidad y ordenación', () => {
-    const query = buildApicalypseQuery(baseAnswers);
-    expect(query).toContain('rating > 60');
-    expect(query).toContain('rating_count >= 100');
-    expect(query).toContain('cover != null');
-    expect(query).toContain('sort total_rating desc');
-    expect(query).toContain('limit 24');
-  });
-
-  it('omite el filtro de plataforma si no se eligió ninguna', () => {
-    const answers = { ...baseAnswers };
-    delete answers.platform;
-    const query = buildApicalypseQuery(answers);
-    expect(query).not.toContain('platforms =');
-  });
-
-  it('mapea todas las plataformas del quiz a IDs de IGDB', () => {
-    expect(PLATFORM_TO_IGDB_IDS.pc).toEqual([6]);
-    expect(PLATFORM_TO_IGDB_IDS.playstation).toContain(167);
-    expect(PLATFORM_TO_IGDB_IDS.xbox).toContain(169);
-    expect(PLATFORM_TO_IGDB_IDS.nintendo).toEqual([130]);
-    expect(PLATFORM_TO_IGDB_IDS.mobile).toEqual([39, 34]);
-  });
-});
 
 describe('mapIgdbGenres', () => {
   it('mapea IDs conocidos a géneros internos', () => {
@@ -66,6 +13,10 @@ describe('mapIgdbGenres', () => {
 
   it('ignora IDs desconocidos y elimina duplicados', () => {
     expect(mapIgdbGenres([11, 15, 999])).toEqual(['strategy']);
+  });
+
+  it('los temas aportan géneros que IGDB no tiene (mundo abierto, supervivencia…)', () => {
+    expect(mapIgdbGenres([12], [38, 21, 33])).toEqual(['rpg', 'open-world', 'survival']);
   });
 
   it('devuelve array vacío sin géneros', () => {
@@ -82,6 +33,14 @@ describe('mapIgdbThemesToMoods', () => {
 describe('heurísticas de tiempo y dificultad', () => {
   it('arcade → sesión rápida', () => {
     expect(estimateTimeBracket([33])).toBe('quick');
+  });
+
+  it('la duración real manda sobre el género', () => {
+    expect(estimateTimeBracket([12], 3)).toBe('quick');
+    expect(estimateTimeBracket([12], 10)).toBe('afternoon');
+    expect(estimateTimeBracket([12], 30)).toBe('marathon');
+    expect(estimateTimeBracket([31], 90)).toBe('unlimited');
+    expect(estimateTimeBracket([33], 10)).toBe('quick');
   });
 
   it('RPG/estrategia → tiempo ilimitado', () => {

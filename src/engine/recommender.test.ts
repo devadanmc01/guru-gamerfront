@@ -2,13 +2,16 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   computeMatchScore,
   pickRecommendations,
+  gameKey,
   getRecommendations,
+  getSharedRecommendations,
   buildTargets,
   normalizeIgdbPopularity,
   type QuizAnswers,
   type ScoredGame,
 } from './recommender';
-import type { IgdbGame } from './igdb';
+import type { IgdbCandidate } from './igdb';
+import { PLATFORM_TO_LOCAL_KEYWORDS } from './taxonomy';
 import type { Game } from '../data/games';
 
 // ──── Fixtures ───────────────────────────────────────────────────────────────
@@ -48,47 +51,37 @@ function makeScored(id: string, matchScore: number, popularity: number): ScoredG
     isWildcard: false,
     source: 'local',
     popularity,
+    breakdown: { genre: 0, time: 0, mood: 0, difficulty: 0, platform: 0 },
+    store: null,
   };
 }
 
-/** Juego IGDB con géneros Shooter+Adventure y tema Action (match fijo de 73 con `answers`). */
-function makeIgdbGame(id: number, ratingCount: number): IgdbGame {
+/** Candidato con la misma afinidad para todos: solo cambia la popularidad. */
+function makeCandidate(id: number, votes: number): IgdbCandidate {
   return {
     id,
     name: `Game ${id}`,
     slug: `game-${id}`,
-    summary: '...',
-    rating: 80,
-    total_rating: 80,
-    rating_count: ratingCount,
-    first_release_date: 1600000000,
-    cover: { id, image_id: `cover${id}` },
-    platforms: [{ id: 6, name: 'PC (Microsoft Windows)' }],
-    genres: [
-      { id: 5, name: 'Shooter' },
-      { id: 31, name: 'Adventure' },
-    ],
-    themes: [{ id: 1, name: 'Action' }],
+    year: 2020,
+    cover: `cover${id}`,
+    platforms: ['PC'],
+    genres: [5, 31],
+    themes: [1],
+    votes,
+    hours: 10,
   };
 }
 
-const igdbGameFixture: IgdbGame = {
-  id: 1942,
-  name: 'DOOM Eternal',
-  slug: 'doom-eternal',
-  summary: 'Rip and tear.',
-  rating: 90,
-  total_rating: 90,
-  rating_count: 1500,
-  first_release_date: 1584662400,
-  cover: { id: 1, image_id: 'cover123' },
-  platforms: [{ id: 6, name: 'PC (Microsoft Windows)' }],
-  genres: [
-    { id: 5, name: 'Shooter' },
-    { id: 31, name: 'Adventure' },
-  ],
-  themes: [{ id: 1, name: 'Action' }],
-};
+/** Simula el CMS: candidatos y, opcionalmente, detalles. */
+function mockBackend(candidates: IgdbCandidate[], details: unknown[] | null = []) {
+  vi.mocked(fetch).mockImplementation((input) => {
+    const isDetails = String(input).includes('/details');
+    if (isDetails && details === null) return Promise.reject(new Error('sin detalles'));
+    return Promise.resolve(
+      new Response(JSON.stringify({ games: isDetails ? details : candidates })),
+    );
+  });
+}
 
 // ──── computeMatchScore ──────────────────────────────────────────────────────
 
@@ -272,67 +265,113 @@ describe('getRecommendations', () => {
     vi.unstubAllGlobals();
   });
 
-  it('usa IGDB como fuente principal cuando el backend responde', async () => {
-    vi.mocked(fetch).mockResolvedValue(
-      new Response(JSON.stringify({ data: [igdbGameFixture] }), { status: 200 }),
+  it('usa IGDB como fuente principal y completa los detalles', async () => {
+    mockBackend(
+      [{ ...makeCandidate(7, 1500), name: 'DOOM Eternal', slug: 'doom-eternal' }],
+      [
+        {
+          id: 7,
+          description: 'Arranca y desgarra.',
+          developer: 'id Software',
+          stores: { pc: 'https://store.steampowered.com/app/782330' },
+        },
+      ],
     );
 
-    const result = await getRecommendations(answers);
+    const { source, games } = await getRecommendations(answers);
 
-    expect(result.source).toBe('igdb');
-    expect(result.games).toHaveLength(1);
-    const game = result.games[0];
-    expect(game.title).toBe('DOOM Eternal');
-    expect(game.genres).toContain('shooter');
-    expect(game.mood).toContain('energetic');
-    expect(game.coverGradient).toContain('cover123');
-    expect(game.steamUrl).toBe('https://www.igdb.com/games/doom-eternal');
-    // 1500 valoraciones → popularidad normalizada ≈ 6.35
-    expect(game.popularity).toBeCloseTo(6.35, 1);
+    expect(source).toBe('igdb');
+    expect(games).toHaveLength(1);
+    expect(games[0]).toMatchObject({
+      title: 'DOOM Eternal',
+      description: 'Arranca y desgarra.',
+      developer: 'id Software',
+      tags: ['Shooter', 'Aventura'],
+      timeRequired: 'afternoon',
+      store: { name: 'Steam', url: 'https://store.steampowered.com/app/782330' },
+      igdbUrl: 'https://www.igdb.com/games/doom-eternal',
+      matchPercent: 100,
+    });
+    expect(games[0]!.coverGradient).toContain('cover7');
+    expect(games[0]!.popularity).toBeCloseTo(6.35, 1);
+  });
+
+  it('si fallan los detalles, muestra los juegos igualmente', async () => {
+    mockBackend([makeCandidate(1, 100)], null);
+    const { source, games } = await getRecommendations(answers);
+    expect(source).toBe('igdb');
+    expect(games[0]!.description).not.toBe('');
   });
 
   it('top 3 = joyas ocultas y comodín = mainstream (camino IGDB)', async () => {
-    const games = [
-      makeIgdbGame(1, 500_000), // ultra mainstream
-      makeIgdbGame(2, 120), // joya oculta (>= 100 rating_count mínimo)
-      makeIgdbGame(3, 500),
-      makeIgdbGame(4, 5_000),
-      makeIgdbGame(5, 100_000), // muy mainstream
-    ];
-    vi.mocked(fetch).mockResolvedValue(
-      new Response(JSON.stringify({ data: games }), { status: 200 }),
-    );
+    mockBackend([
+      makeCandidate(1, 500_000),
+      makeCandidate(2, 120),
+      makeCandidate(3, 500),
+      makeCandidate(4, 5_000),
+      makeCandidate(5, 100_000),
+    ]);
 
-    const result = await getRecommendations(answers);
+    const { games } = await getRecommendations(answers);
 
-    expect(result.source).toBe('igdb');
-    expect(result.games).toHaveLength(4);
-    // La joya oculta (50 valoraciones) encabeza el top 3
-    expect(result.games[0].id).toBe('2');
-    // Los blockbusters no entran en el top 3…
-    const top3Ids = result.games.slice(0, 3).map((g) => g.id);
-    expect(top3Ids).not.toContain('1');
-    expect(top3Ids).not.toContain('5');
-    // …pero uno de ellos es el comodín
-    const wildcard = result.games[3];
-    expect(wildcard.isWildcard).toBe(true);
-    expect(['1', '5']).toContain(wildcard.id);
+    expect(games.slice(0, 3).map((g) => g.id)).toEqual(['2', '3', '4']);
+    expect(games[3]!.isWildcard).toBe(true);
+    expect(['1', '5']).toContain(games[3]!.id);
   });
 
-  it('envía la consulta APICALYPSE al endpoint del CMS', async () => {
-    vi.mocked(fetch).mockResolvedValue(
-      new Response(JSON.stringify({ data: [] }), { status: 200 }),
-    );
-
+  it('pide candidatos solo con plataforma y ritmo', async () => {
+    mockBackend([]);
     await getRecommendations(answers);
-
-    expect(fetch).toHaveBeenCalledWith(
-      '/api/igdb/query',
-      expect.objectContaining({ method: 'POST' }),
+    expect(vi.mocked(fetch).mock.calls[0]![0]).toBe(
+      '/api/recommendations?platform=pc&rhythm=action',
     );
-    const body = JSON.parse(vi.mocked(fetch).mock.calls[0][1]?.body as string);
-    expect(body.endpoint).toBe('games');
-    expect(body.query).toContain('platforms = (6)');
+  });
+
+  it('"mundo abierto" puntúa el tema de IGDB', async () => {
+    mockBackend([{ ...makeCandidate(1, 100), themes: [38, 21] }]);
+    const { games } = await getRecommendations({ ...answers, rhythm: 'openworld' });
+    expect(games[0]!.breakdown.genre).toBe(35);
+  });
+
+  it('otra ronda trae juegos nuevos; si se agotan, repite', async () => {
+    mockBackend(Array.from({ length: 8 }, (_, i) => makeCandidate(i + 1, 100)));
+    const first = (await getRecommendations(answers)).games.map((g) => g.id);
+    const second = (await getRecommendations(answers, { seenIds: first })).games.map((g) => g.id);
+    expect(second).toHaveLength(4);
+    expect(second.some((id) => first.includes(id))).toBe(false);
+
+    const third = await getRecommendations(answers, { seenIds: [...first, ...second] });
+    expect(third.games).toHaveLength(4);
+  });
+
+  it('nunca recomienda juegos ocultados, ni en IGDB ni en local', async () => {
+    mockBackend([makeCandidate(1, 100), makeCandidate(2, 100)]);
+    const igdb = await getRecommendations(answers, { hiddenKeys: new Set([gameKey('Game 1')]) });
+    expect(igdb.games.map((g) => g.id)).toEqual(['2']);
+
+    vi.mocked(fetch).mockRejectedValue(new Error('offline'));
+    const before = await getRecommendations(answers);
+    const top = before.games[0]!;
+    const after = await getRecommendations(answers, { hiddenKeys: new Set([gameKey(top.title)]) });
+    expect(after.games.map((g) => g.id)).not.toContain(top.id);
+  });
+
+  it('gameKey distingue títulos no latinos e ignora acentos y signos', () => {
+    expect(gameKey('Pokémon: Rojo')).toBe(gameKey('pokemon rojo'));
+    expect(gameKey('龍が如く')).not.toBe(gameKey('東方'));
+  });
+
+  it('un enlace compartido reproduce los mismos juegos en el mismo orden', async () => {
+    mockBackend(Array.from({ length: 8 }, (_, i) => makeCandidate(i + 1, 100)));
+    const shared = { answers, ids: ['6', '2', '8'], wildcardId: '8' };
+    const { games } = await getSharedRecommendations(shared);
+    expect(games.map((g) => g.id)).toEqual(['6', '2', '8']);
+    expect(games.map((g) => g.isWildcard)).toEqual([false, false, true]);
+
+    vi.mocked(fetch).mockRejectedValue(new Error('offline'));
+    const fallback = await getSharedRecommendations(shared);
+    expect(fallback.source).toBe('local');
+    expect(fallback.games).toHaveLength(4);
   });
 
   it('cae al motor local si el backend falla', async () => {
@@ -346,7 +385,7 @@ describe('getRecommendations', () => {
 
   it('cae al motor local si IGDB devuelve 0 resultados', async () => {
     vi.mocked(fetch).mockResolvedValue(
-      new Response(JSON.stringify({ data: [] }), { status: 200 }),
+      new Response(JSON.stringify({ games: [] }), { status: 200 }),
     );
 
     const result = await getRecommendations(answers);
@@ -360,7 +399,7 @@ describe('getRecommendations', () => {
     expect(result.source).toBe('local');
   });
 
-  it('la plataforma puntúa en local: un exclusivo de Switch sube al top con Nintendo', async () => {
+  it('la plataforma elegida cambia el top local', async () => {
     vi.mocked(fetch).mockRejectedValue(new Error('offline'));
 
     const nintendoResult = await getRecommendations({ ...answers, platform: 'nintendo' });
@@ -372,12 +411,23 @@ describe('getRecommendations', () => {
     expect(mobileTop3).not.toContain('doom-eternal'); // no disponible en móvil
   });
 
-  it('el fallback local devuelve resultados aunque la plataforma no tenga juegos (Móvil)', async () => {
-    vi.mocked(fetch).mockRejectedValue(new Error('offline'));
+  it.each(['pc', 'playstation', 'xbox', 'nintendo', 'mobile'] as const)(
+    'el fallback local solo recomienda juegos disponibles en %s (top 3 + comodín)',
+    async (platform) => {
+      vi.mocked(fetch).mockRejectedValue(new Error('offline'));
+      const keywords = PLATFORM_TO_LOCAL_KEYWORDS[platform];
 
-    const result = await getRecommendations({ ...answers, platform: 'mobile' });
-
-    expect(result.source).toBe('local');
-    expect(result.games.length).toBeGreaterThan(0);
-  });
+      for (const rhythm of ['narrative', 'action', 'openworld', 'strategy'] as const) {
+        const result = await getRecommendations({ ...answers, platform, rhythm });
+        expect(result.source).toBe('local');
+        expect(result.games).toHaveLength(4);
+        for (const game of result.games) {
+          expect(
+            game.platforms.some((p) => keywords.some((k) => p.includes(k))),
+            `${game.title} no está en ${platform}`,
+          ).toBe(true);
+        }
+      }
+    },
+  );
 });

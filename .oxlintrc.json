@@ -29,7 +29,8 @@
     {
       "files": ["**/*.test.{ts,tsx}", "src/test/**"],
       "rules": {
-        "no-console": "off"
+        "no-console": "off",
+        "no-await-in-loop": "off"
       }
     },
     {

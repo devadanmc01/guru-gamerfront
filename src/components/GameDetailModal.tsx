@@ -1,8 +1,10 @@
 import { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import gsap from 'gsap';
-import type { ScoredGame } from '../engine/recommender';
+import { MATCH_MAX, type MatchFactor, type ScoredGame } from '../engine/recommender';
+import type { HideReason } from '../hooks/useHiddenGames';
 import { COPY } from '../data/copy';
-import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
+import { usePrefersReducedMotion } from '../lib/motion';
 import { useGsapContext } from '../hooks/useGsapContext';
 import { useCountUp } from '../hooks/useCountUp';
 import GameCover from './GameCover';
@@ -14,9 +16,12 @@ interface GameDetailModalProps {
   onClose: () => void;
   onPrevious?: () => void;
   onNext?: () => void;
+  onHide?: (reason: HideReason) => void;
   /** Elemento al que devolver el foco cuando se cierra el modal. */
   returnFocusRef?: React.RefObject<HTMLElement | null>;
 }
+
+const FACTORS = Object.keys(MATCH_MAX) as MatchFactor[];
 
 const FOCUSABLE_SELECTOR = [
   'a[href]',
@@ -34,6 +39,7 @@ export default function GameDetailModal({
   onClose,
   onPrevious,
   onNext,
+  onHide,
   returnFocusRef,
 }: GameDetailModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -48,10 +54,9 @@ export default function GameDetailModal({
   // Enfoca el botón cerrar al abrir y restaura foco al cerrar.
   useEffect(() => {
     closeBtnRef.current?.focus();
-    const target = returnFocusRef?.current ?? null;
-    return () => {
-      target?.focus();
-    };
+    // Se lee al cerrar: si se oculta el juego, su tarjeta ya no existe.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => returnFocusRef?.current?.focus();
   }, [returnFocusRef]);
 
   // Teclado: Escape cierra, flechas navegan, Tab cicla dentro del modal.
@@ -83,7 +88,7 @@ export default function GameDetailModal({
         if (e.shiftKey && (active === first || !panelRef.current.contains(active))) {
           e.preventDefault();
           last.focus();
-        } else if (!e.shiftKey && active === last) {
+        } else if (!e.shiftKey && (active === last || !panelRef.current.contains(active))) {
           e.preventDefault();
           first.focus();
         }
@@ -108,18 +113,14 @@ export default function GameDetailModal({
     );
   }, panelRef);
 
-  const ctaLabel = game.source === 'igdb' ? COPY.results.detail.ctaIgdb : COPY.results.detail.ctaSteam;
-
-  return (
+  // Portal a <body>: dentro de <main> (z-10) el header fijo (z-50) lo taparía.
+  return createPortal(
     <div
       role="presentation"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
-      onClick={onClose}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onClose();
-        }
+      className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
+      onClick={(e) => {
+        // Solo el fondo cierra; los clics que burbujean desde el panel no.
+        if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
@@ -146,7 +147,7 @@ export default function GameDetailModal({
             ) : null}
           </div>
 
-          <div className="absolute top-4 right-14 flex items-baseline gap-1" aria-live="polite" aria-atomic="true">
+          <div className="absolute top-4 right-14 flex items-baseline gap-1">
             <span className="code-font text-4xl font-extrabold text-white drop-shadow-lg">{match}</span>
             <span className="code-font text-base text-white/70">%</span>
           </div>
@@ -171,9 +172,11 @@ export default function GameDetailModal({
               {game.title}
             </h2>
             <p className="code-font text-xs text-mono-subtext mt-1.5">
-              <span>{COPY.results.detail.developerLabel}: {game.developer}</span>
-              <span className="mx-2 text-white/30" aria-hidden="true">·</span>
-              <span>{COPY.results.detail.yearLabel}: {game.year}</span>
+              {game.developer && <span>{COPY.results.detail.developerLabel}: {game.developer}</span>}
+              {game.developer && game.year && (
+                <span className="mx-2 text-white/30" aria-hidden="true">·</span>
+              )}
+              {game.year && <span>{COPY.results.detail.yearLabel}: {game.year}</span>}
             </p>
           </header>
 
@@ -181,6 +184,30 @@ export default function GameDetailModal({
             <p id={descriptionId} className="text-sm text-white/80 leading-relaxed whitespace-pre-line">
               {game.description}
             </p>
+          </section>
+
+          <section>
+            <h3 className="code-font text-[10px] tracking-widest text-mono-subtext uppercase mb-2">
+              {COPY.results.detail.whyLabel}
+            </h3>
+            <ul className="space-y-1.5">
+              {FACTORS.map((factor) => {
+                const points = game.breakdown[factor];
+                const max = MATCH_MAX[factor];
+                return (
+                  <li key={factor} className="flex items-center gap-3 code-font text-xs text-white/80">
+                    <span className="w-36 shrink-0">{COPY.results.detail.factors[factor]}</span>
+                    <span className="h-1 flex-1 rounded-full bg-white/10 overflow-hidden" aria-hidden="true">
+                      <span
+                        className="block h-full rounded-full bg-white"
+                        style={{ width: `${(points / max) * 100}%` }}
+                      />
+                    </span>
+                    <span className="w-12 text-right text-mono-subtext">{points}/{max}</span>
+                  </li>
+                );
+              })}
+            </ul>
           </section>
 
           <section>
@@ -218,6 +245,21 @@ export default function GameDetailModal({
               ))}
             </div>
           </section>
+
+          {onHide && (
+            <div className="flex flex-wrap gap-2">
+              {(['played', 'disliked'] as const).map((reason) => (
+                <button
+                  key={reason}
+                  type="button"
+                  onClick={() => onHide(reason)}
+                  className="px-3 py-2 rounded-lg border border-white/20 bg-white/5 code-font text-xs text-white/80 transition-colors hover:bg-white/10 hover:text-white"
+                >
+                  {reason === 'played' ? COPY.results.detail.hidePlayed : COPY.results.detail.hideDisliked}
+                </button>
+              ))}
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-2 code-font text-[10px] text-mono-subtext/80">
             <span>{COPY.results.detail.navigationHint}</span>
@@ -257,14 +299,24 @@ export default function GameDetailModal({
               </button>
             </div>
 
-            {game.steamUrl && (
+            {game.igdbUrl && (
               <a
-                href={game.steamUrl}
+                href={game.igdbUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ml-auto code-font text-xs text-mono-subtext underline underline-offset-4 hover:text-white"
+              >
+                {COPY.results.detail.ctaIgdb}
+              </a>
+            )}
+            {game.store && (
+              <a
+                href={game.store.url}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-3 px-6 py-3 rounded-xl border border-white/40 bg-white text-black code-font text-xs tracking-widest uppercase font-bold transition-all duration-300 hover:bg-white/90 hover:scale-105"
               >
-                <span>{ctaLabel}</span>
+                <span>{COPY.results.detail.ctaStore.replace('{store}', game.store.name)}</span>
                 <svg aria-hidden="true" className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M7 17 17 7M9 7h8v8" />
                 </svg>
@@ -273,6 +325,7 @@ export default function GameDetailModal({
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

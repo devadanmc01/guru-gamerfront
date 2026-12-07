@@ -1,12 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, memo } from 'react';
+import { useRef, useState, memo } from 'react';
 import gsap from 'gsap';
-import { Flip } from 'gsap/Flip';
 import type { ScoredGame } from '../engine/recommender';
 import { COPY } from '../data/copy';
 import { cn } from '../lib/cn';
 import { EASE, usePrefersReducedMotion } from '../lib/motion';
 import { useGsapContext } from '../hooks/useGsapContext';
 import { useCountUp } from '../hooks/useCountUp';
+import type { HideReason } from '../hooks/useHiddenGames';
 import GameDetailModal from './GameDetailModal';
 import GameCover from './GameCover';
 
@@ -21,7 +21,7 @@ const GameCard = memo(function GameCard({ game, index, onOpen }: GameCardProps) 
   const cardRef = useRef<HTMLButtonElement>(null);
   const reducedMotion = usePrefersReducedMotion();
 
-  // Entrance: solo en mount. El reordenamiento del reroll lo maneja Flip.
+  // Entrada: solo al montar (cada ronda trae tarjetas nuevas).
   useGsapContext(() => {
     if (!cardRef.current || reducedMotion) return;
     gsap.fromTo(
@@ -31,7 +31,7 @@ const GameCard = memo(function GameCard({ game, index, onOpen }: GameCardProps) 
     );
   }, cardRef, []);
 
-  const isTop = index === 0;
+  const isTop = index === 0 && !game.isWildcard;
 
   return (
     <button
@@ -77,7 +77,7 @@ const GameCard = memo(function GameCard({ game, index, onOpen }: GameCardProps) 
         <div className="mb-3">
           <h3 className="text-lg font-extrabold text-white leading-tight">{game.title}</h3>
           <p className="code-font text-xs text-mono-subtext mt-0.5">
-            {game.developer} • {game.year} • {game.platforms.join(', ')}
+            {[game.developer, game.year, game.platforms.join(', ')].filter(Boolean).join(' • ')}
           </p>
         </div>
 
@@ -117,18 +117,47 @@ const GameCard = memo(function GameCard({ game, index, onOpen }: GameCardProps) 
 
 interface ResultsScreenProps {
   games: ScoredGame[];
-  sessionSeed: number;
+  shareUrl: string;
+  isRerolling?: boolean;
+  hiddenCount?: number;
+  onHide: (game: ScoredGame, reason: HideReason) => void;
+  onClearHidden: () => void;
   onReroll: () => void;
   onRestart: () => void;
 }
 
-export default function ResultsScreen({ games, sessionSeed, onReroll, onRestart }: ResultsScreenProps) {
+/** Menú nativo en táctiles; portapapeles en el resto. Devuelve el aviso a mostrar. */
+async function shareResults(url: string): Promise<string> {
+  const isTouch = window.matchMedia('(pointer: coarse)').matches;
+  try {
+    if (isTouch && typeof navigator.share === 'function') {
+      await navigator.share({ title: 'GuruGamer', text: COPY.results.shareText, url });
+      return '';
+    }
+    await navigator.clipboard.writeText(url);
+    return COPY.results.shareCopied;
+  } catch (error) {
+    // El usuario cerró el menú de compartir: no es un fallo.
+    return (error as Error).name === 'AbortError' ? '' : COPY.results.shareFailed;
+  }
+}
+
+export default function ResultsScreen({
+  games,
+  shareUrl,
+  isRerolling = false,
+  hiddenCount = 0,
+  onHide,
+  onClearHidden,
+  onReroll,
+  onRestart,
+}: ResultsScreenProps) {
   const headerRef = useRef<HTMLDivElement>(null);
-  const gridRef = useRef<HTMLDivElement>(null);
+  const rerollRef = useRef<HTMLButtonElement>(null);
+  const [shareStatus, setShareStatus] = useState('');
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const returnFocusRef = useRef<HTMLButtonElement>(null);
   const reducedMotion = usePrefersReducedMotion();
-  const flipStateRef = useRef<Flip.FlipState | null>(null);
 
   useGsapContext(() => {
     if (headerRef.current && !reducedMotion) {
@@ -140,33 +169,17 @@ export default function ResultsScreen({ games, sessionSeed, onReroll, onRestart 
     }
   }, headerRef);
 
-  // Flip: captura el estado tras cada paint para animar el reordenamiento
-  // del reroll desde la posición anterior a la nueva.
-  useEffect(() => {
-    if (!gridRef.current || reducedMotion) return;
-    const cards = gridRef.current.querySelectorAll<HTMLElement>('[data-flip-id]');
-    if (cards.length === 0) return;
-    flipStateRef.current = Flip.getState(cards, { props: 'borderColor,boxShadow' });
-  });
-
-  useLayoutEffect(() => {
-    if (!flipStateRef.current || reducedMotion) return;
-    Flip.from(flipStateRef.current, {
-      duration: 0.6,
-      ease: EASE.inOut,
-      scale: true,
-      absolute: true,
-    });
-    flipStateRef.current = null;
-    // reducedMotion se consulta solo para condicionar la animación; incluirlo
-    // dispararía el efecto cada vez que cambie, que no es lo deseado.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [games, sessionSeed]);
-
   const handleOpen = (game: ScoredGame) => {
     returnFocusRef.current = document.activeElement as HTMLButtonElement;
     const idx = games.findIndex((g) => g.id === game.id);
     setSelectedIndex(idx >= 0 ? idx : null);
+  };
+
+  const handleHide = (game: ScoredGame, reason: HideReason) => {
+    returnFocusRef.current = rerollRef.current;
+    setSelectedIndex(null);
+    setShareStatus('');
+    onHide(game, reason);
   };
 
   const handleClose = () => setSelectedIndex(null);
@@ -182,7 +195,7 @@ export default function ResultsScreen({ games, sessionSeed, onReroll, onRestart 
   const selectedGame = selectedIndex !== null ? games[selectedIndex] ?? null : null;
 
   return (
-    <div className="w-full max-w-4xl space-y-6" role="status" aria-live="polite" aria-atomic="false">
+    <div className="w-full max-w-4xl space-y-6">
       {/* Header */}
       <div ref={headerRef} className="text-center space-y-2 animate-float-up">
         <span className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full border border-white/20 bg-white/5 code-font text-xs tracking-widest uppercase text-mono-subtext">
@@ -192,18 +205,18 @@ export default function ResultsScreen({ games, sessionSeed, onReroll, onRestart 
         <h2 className="text-3xl md:text-4xl font-extrabold text-white">
           {COPY.results.headingMain}<span className="text-mono-subtext">{COPY.results.headingHighlight}</span>
         </h2>
-        <p className="text-mono-subtext text-sm">
+        <p className="text-mono-subtext text-sm" role="status">
           {COPY.results.subtitlePrefix}{games.length}{COPY.results.subtitleSuffix}
         </p>
       </div>
 
       {/* Game cards grid */}
       {games.length > 0 ? (
-        <div ref={gridRef} className="grid md:grid-cols-2 gap-4">
+        <div className="grid md:grid-cols-2 gap-4" aria-busy={isRerolling}>
           {games.map((game, i) => (
             <div
               key={game.id}
-              data-flip-id={game.id}
+              data-game-id={game.id}
               className="animate-float-up-stagger"
               style={{ animationDelay: `${i * 0.08}s` }}
             >
@@ -242,17 +255,36 @@ export default function ResultsScreen({ games, sessionSeed, onReroll, onRestart 
       {/* Actions */}
       <div className="flex flex-wrap items-center justify-center gap-3 pt-4">
         <button
+          ref={rerollRef}
           id="reroll-btn"
-          onClick={onReroll}
-          aria-label={COPY.results.rerollAria}
-          className="inline-flex items-center gap-3 px-6 py-3 rounded-xl border border-white/40 bg-white/10 text-white code-font text-xs tracking-widest uppercase transition-all duration-300 hover:bg-white/20 hover:border-white/70 hover:scale-105"
+          onClick={() => {
+            // aria-disabled en vez de disabled: conserva el foco del teclado.
+            if (isRerolling) return;
+            setShareStatus('');
+            onReroll();
+          }}
+          aria-disabled={isRerolling}
+          title={COPY.results.rerollAria}
+          className="inline-flex items-center gap-3 px-6 py-3 rounded-xl border border-white/40 bg-white/10 text-white code-font text-xs tracking-widest uppercase transition-all duration-300 hover:bg-white/20 hover:border-white/70 hover:scale-105 aria-disabled:opacity-50 aria-disabled:cursor-wait"
         >
-          <svg aria-hidden="true" className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <svg aria-hidden="true" className={cn('w-4 h-4', isRerolling && 'animate-spin')} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M21 12a9 9 0 1 1-3-6.7" />
             <path d="M21 4v5h-5" />
           </svg>
-          {COPY.results.rerollButton}
+          {isRerolling ? COPY.results.rerollLoading : COPY.results.rerollButton}
         </button>
+        {games.length > 0 && (
+          <button
+            id="share-btn"
+            onClick={() => void shareResults(shareUrl).then(setShareStatus)}
+            className="inline-flex items-center gap-3 px-6 py-3 rounded-xl border border-white/25 bg-white/5 text-white code-font text-xs tracking-widest uppercase transition-all duration-300 hover:bg-white/10 hover:border-white/50 hover:scale-105"
+          >
+            <svg aria-hidden="true" className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 15V3M8 7l4-4 4 4M5 12v8h14v-8" />
+            </svg>
+            <span role="status">{shareStatus || COPY.results.shareButton}</span>
+          </button>
+        )}
         <button
           id="restart-btn"
           onClick={onRestart}
@@ -267,6 +299,18 @@ export default function ResultsScreen({ games, sessionSeed, onReroll, onRestart 
         </button>
       </div>
 
+      {hiddenCount > 0 && (
+        <p className="text-center">
+          <button
+            type="button"
+            onClick={onClearHidden}
+            className="code-font text-xs text-mono-subtext underline underline-offset-4 hover:text-white"
+          >
+            {COPY.results.clearHidden.replace('{count}', String(hiddenCount))}
+          </button>
+        </p>
+      )}
+
       {selectedGame && selectedIndex !== null && (
         <GameDetailModal
           game={selectedGame}
@@ -275,6 +319,7 @@ export default function ResultsScreen({ games, sessionSeed, onReroll, onRestart 
           onClose={handleClose}
           onPrevious={handlePrev}
           onNext={handleNext}
+          onHide={(reason) => handleHide(selectedGame, reason)}
           returnFocusRef={returnFocusRef}
         />
       )}

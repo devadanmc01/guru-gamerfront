@@ -1,9 +1,5 @@
 import gsap from 'gsap';
-import { Flip } from 'gsap/Flip';
 import { useEffect, useState } from 'react';
-
-// Registro centralizado de plugins. Es idempotente.
-gsap.registerPlugin(Flip);
 
 /**
  * Easing tokens. Centralizar los strings de easing hace que cambiar la

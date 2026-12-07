@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import gsap from 'gsap';
 import { COPY } from '../data/copy';
-import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
+import { usePrefersReducedMotion } from '../lib/motion';
 import { useGsapContext } from '../hooks/useGsapContext';
 
 interface HeroViewProps {
@@ -46,7 +46,9 @@ export default function HeroView({ onStart }: HeroViewProps) {
         <div className="relative w-80 h-80 mx-auto flex items-center justify-center">
           <div className="absolute inset-0 rounded-full bg-white/10 blur-3xl animate-pulse-slow" aria-hidden="true" />
           <img
-            src="/logo/ggsiueta.png"
+            src="/logo/logo-640.webp"
+            width={640}
+            height={640}
             alt="GuruGamer — logotipo"
             className="relative w-full h-full object-contain logo-mask opacity-90 drop-shadow-[0_0_20px_rgba(255,255,255,0.4)]"
             decoding="async"

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { Quiz, QUIZ_STEPS } from './Quiz';
 
 vi.mock('gsap', () => {
@@ -18,7 +19,6 @@ vi.mock('gsap', () => {
     },
   };
 });
-vi.mock('gsap/Flip', () => ({ Flip: {} }));
 
 function renderQuiz(
   step = 0,
@@ -106,6 +106,12 @@ describe('<Quiz />', () => {
     expect(screen.getByRole('button', { name: /analizar/i })).toBeInTheDocument();
   });
 
+  it('el foco va a la pregunta y "Atrás" queda fuera del progressbar', () => {
+    renderQuiz(1);
+    expect(screen.getByRole('heading', { level: 2 })).toHaveFocus();
+    expect(screen.getByRole('progressbar').querySelector('button')).toBeNull();
+  });
+
   it('la ProgressBar expone role=progressbar con aria-valuetext', () => {
     renderQuiz(2, null, vi.fn(), vi.fn(), vi.fn());
     const bar = screen.getByRole('progressbar');
@@ -144,6 +150,49 @@ describe('<Quiz />', () => {
       expect(onNext).not.toHaveBeenCalled();
     });
 
+    it('Enter con el foco en "Atrás" vuelve en lugar de avanzar', async () => {
+      const onNext = vi.fn();
+      const onBack = vi.fn();
+      renderQuiz(1, 'action', vi.fn(), onNext, onBack);
+      screen.getByRole('button', { name: /volver al paso 1/i }).focus();
+      await userEvent.keyboard('{Enter}');
+      expect(onBack).toHaveBeenCalledTimes(1);
+      expect(onNext).not.toHaveBeenCalled();
+    });
+
+    it('Enter sobre otra opción la selecciona; sobre la ya marcada avanza', async () => {
+      const onSelect = vi.fn();
+      const onNext = vi.fn();
+      renderQuiz(0, 'pc', onSelect, onNext);
+      screen.getByRole('radio', { name: 'Xbox' }).focus();
+      await userEvent.keyboard('{Enter}');
+      expect(onSelect).toHaveBeenCalledWith('xbox');
+      expect(onNext).not.toHaveBeenCalled();
+
+      screen.getByRole('radio', { name: 'PC' }).focus();
+      await userEvent.keyboard('{Enter}');
+      expect(onNext).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignora la autorrepetición y los atajos del navegador (Ctrl+1)', () => {
+      const onSelect = vi.fn();
+      renderQuiz(0, null, onSelect);
+      fireEvent.keyDown(document, { key: '1', repeat: true });
+      fireEvent.keyDown(document, { key: '1', ctrlKey: true });
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+
+    it('las flechas mueven la selección y el foco, dando la vuelta', async () => {
+      const onSelect = vi.fn();
+      renderQuiz(0, 'pc', onSelect);
+      const radios = screen.getAllByRole('radio');
+      expect(radios.map((r) => r.tabIndex)).toEqual([0, -1, -1, -1, -1]);
+      radios[0]!.focus();
+      await userEvent.keyboard('{ArrowLeft}');
+      expect(onSelect).toHaveBeenCalledWith('mobile');
+      expect(radios[4]).toHaveFocus();
+    });
+
     it('tecla 0 llama a onBack', () => {
       const onBack = vi.fn();
       renderQuiz(0, null, vi.fn(), vi.fn(), onBack);
@@ -153,7 +202,7 @@ describe('<Quiz />', () => {
 
     it('muestra el hint de atajos en el footer', () => {
       renderQuiz();
-      expect(screen.getByText(/1-4.*seleccionar/)).toBeInTheDocument();
+      expect(screen.getByText(/1-5.*seleccionar/)).toBeInTheDocument();
     });
   });
 });

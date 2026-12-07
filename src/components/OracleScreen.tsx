@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { COPY } from '../data/copy';
-import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion';
+import { usePrefersReducedMotion } from '../lib/motion';
 import { useGsapContext } from '../hooks/useGsapContext';
 
 interface OracleScreenProps {
@@ -24,6 +24,8 @@ export default function OracleScreen({ onComplete }: OracleScreenProps) {
     }
   }, containerRef);
 
+  const complete = useEffectEvent(() => onComplete());
+
   useEffect(() => {
     const logLines = COPY.oracle.logLines;
     const totalDuration = 2800; // ms
@@ -31,6 +33,7 @@ export default function OracleScreen({ onComplete }: OracleScreenProps) {
     const interval = totalDuration / steps;
 
     let currentStep = 0;
+    let completeTimer: ReturnType<typeof setTimeout> | undefined;
     const timer = setInterval(() => {
       currentStep++;
       const pct = Math.round((currentStep / steps) * 100);
@@ -39,12 +42,15 @@ export default function OracleScreen({ onComplete }: OracleScreenProps) {
 
       if (currentStep >= steps) {
         clearInterval(timer);
-        setTimeout(onComplete, 400);
+        completeTimer = setTimeout(() => complete(), 400);
       }
     }, interval);
 
-    return () => clearInterval(timer);
-  }, [onComplete]);
+    return () => {
+      clearInterval(timer);
+      clearTimeout(completeTimer);
+    };
+  }, []);
 
   return (
     <div
